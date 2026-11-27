@@ -37,6 +37,7 @@ class TestLeaveCalendar(unittest.TestCase):
 		self.db_read = self.mock("frappe.db.get_value", return_value="employee@example.com")
 		# The balance has its own tests below; here it must not add frappe.db.get_value calls.
 		self.balance = self.mock(MODULE + "_leave_balance", return_value={"leave_balance": 10.0, "exceeds_balance": False})
+		self.attachments = self.mock(MODULE + "_attachments_by_doc", return_value={})
 		self.doc = leave()
 		self.factory = self.mock("frappe.get_doc", return_value=self.doc)
 		self.listing = self.mock("frappe.get_list", side_effect=lambda dt, **kwargs: [frappe._dict(name="LEAVE-1")] if dt == "Leave Application" else [])
@@ -386,6 +387,33 @@ class TestLeaveCalendar(unittest.TestCase):
 		self.doc.description = "Menghadiri pernikahan saudara di luar kota selama beberapa hari, " * 3
 		item = api.get_leave_calendar("2026-10-30", "2026-10-30")["items"][0]
 		self.assertEqual(item["description"], self.doc.description)
+
+	def test_readable_leave_items_carry_batched_attachments(self):
+		proof = {"name": "FILE-1", "file_name": "surat_sakit.jpg", "file_url": "/private/files/surat_sakit.jpg", "is_image": True}
+		self.attachments.return_value = {"LEAVE-1": [proof]}
+		result = api.get_leave_calendar("2026-10-30", "2026-10-30", kind="leave")
+		self.attachments.assert_called_once_with("Leave Application", ["LEAVE-1"])
+		self.assertEqual(result["items"][0]["attachments"], [proof])
+
+
+class TestLeaveAttachments(unittest.TestCase):
+	def test_attachments_helper_groups_files_and_filters_unsafe_urls(self):
+		self.assertEqual(api._attachments_by_doc("Leave Application", []), {})
+		files = [
+			frappe._dict(name="F-1", attached_to_name="LEAVE-1", file_name="dokter.png", file_url="/private/files/dokter.png", file_type="PNG"),
+			frappe._dict(name="F-2", attached_to_name="LEAVE-1", file_name="surat.pdf", file_url="/private/files/surat.pdf", file_type="PDF"),
+			frappe._dict(name="F-3", attached_to_name="LEAVE-1", file_name="xss.js", file_url="javascript:alert(1)", file_type="JS"),
+		]
+		with patch("frappe.get_all", return_value=files) as query:
+			grouped = api._attachments_by_doc("Leave Application", ["LEAVE-1", "LEAVE-1"])
+		self.assertEqual(query.call_args.kwargs["filters"]["attached_to_name"], ["in", ["LEAVE-1"]])
+		self.assertEqual(
+			grouped["LEAVE-1"],
+			[
+				{"name": "F-1", "file_name": "dokter.png", "file_url": "/private/files/dokter.png", "is_image": True},
+				{"name": "F-2", "file_name": "surat.pdf", "file_url": "/private/files/surat.pdf", "is_image": False},
+			],
+		)
 
 
 class TestLeaveBalance(unittest.TestCase):
