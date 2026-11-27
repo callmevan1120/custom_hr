@@ -17,6 +17,8 @@ from frappe.utils import cint, flt
 from hrms.hr.doctype.employee_checkin.employee_checkin import CheckinRadiusExceededError
 from hrms.hr.utils import get_distance_between_coordinates
 
+from custom_hr.services.business_trip import checkin_business_trip
+
 
 def coordinates(latitude, longitude):
 	"""Reject silent Float coercion; zero on one axis is a valid coordinate.
@@ -109,6 +111,11 @@ def validate_outlet_geofence(doc):
 	# against today's location master or the current device's coordinates.
 	if (doc.get("name") and not doc.is_new()) or not cint(frappe.db.get_single_value("HR Settings", "allow_geolocation_tracking")):
 		return True
+	if checkin_business_trip(doc):
+		lat, lon = device_position(doc)
+		require_gps(lat, lon)
+		doc.latitude, doc.longitude = lat, lon
+		return True
 	outlet = read_outlet_geofence(doc.get("outlet_at_checkin"))
 	lat, lon = device_position(doc)
 	if outlet:
@@ -146,6 +153,10 @@ def validate_department_geofence(doc):
 	if not location:
 		return False
 	lat, lon = device_position(doc)
+	if checkin_business_trip(doc):
+		require_gps(lat, lon)
+		doc.latitude, doc.longitude = lat, lon
+		return True
 	check_position(location, lat, lon, place=location.name)
 	doc.latitude, doc.longitude = lat, lon
 	return True

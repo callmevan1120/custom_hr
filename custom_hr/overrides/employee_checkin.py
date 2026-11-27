@@ -29,7 +29,14 @@ from custom_hr.services.outlet_shift import normalize_checkin_datetime
 from custom_hr.services.checkin_submission import apply_verified_face
 from custom_hr.services.checkout_window import validate_checkout_open
 from custom_hr.services.department_shift import apply_department_shift
-from custom_hr.services.outlet_geofence import coordinates, validate_department_geofence, validate_outlet_geofence
+from custom_hr.services.business_trip import checkin_business_trip, stamp_checkin
+from custom_hr.services.outlet_geofence import (
+	coordinates,
+	device_position,
+	require_gps,
+	validate_department_geofence,
+	validate_outlet_geofence,
+)
 
 # users with any of these roles bypass the self-service checkin restrictions
 SELF_SERVICE_BYPASS_ROLES = {"HR Manager", "HR User", "System Manager"}
@@ -51,6 +58,7 @@ class CustomEmployeeCheckin(BaseEmployeeCheckin):
 				frappe.throw(_("Waktu absen atau timezone site tidak valid."))
 			super().before_validate()
 			uses_outlet = prepare_or_protect_checkin(self)
+			stamp_checkin(self)
 			if uses_outlet:
 				# before_validate still runs with ignore_validate: no raw REST,
 				# face/ordinary endpoint, or HR flag can skip outlet geofencing.
@@ -77,7 +85,15 @@ class CustomEmployeeCheckin(BaseEmployeeCheckin):
 			return super().fetch_shift()
 
 	def validate_distance_from_shift_location(self):
+		if self.is_new():
+			stamp_checkin(self)
 		if not validate_outlet_geofence(self) and not validate_department_geofence(self):
+			if checkin_business_trip(self):
+				if cint(frappe.db.get_single_value("HR Settings", "allow_geolocation_tracking")) and not (self.get("name") and not self.is_new()):
+					lat, lon = device_position(self)
+					require_gps(lat, lon)
+					self.latitude, self.longitude = lat, lon
+				return
 			return super().validate_distance_from_shift_location()
 
 	def set_geolocation(self):

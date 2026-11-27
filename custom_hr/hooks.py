@@ -133,6 +133,7 @@ doc_events = {
 	},
 	"Attendance": {
 		"validate": [
+			"custom_hr.services.business_trip.apply_to_attendance",
 			"custom_hr.services.attendance_duration.fill_durations",
 			"custom_hr.services.hourly_leave.fill_attendance_izin",
 			"custom_hr.services.attendance_overtime.fill_attendance_overtime",
@@ -372,6 +373,8 @@ fixtures = [
 					"Overtime Type-hanya_department",
 					"Leave Type-berlaku_untuk",
 					"Leave Type-hanya_department",
+					"Employee Checkin-perjalanan_dinas",
+					"Attendance-perjalanan_dinas",
 				],
 			]
 		],
