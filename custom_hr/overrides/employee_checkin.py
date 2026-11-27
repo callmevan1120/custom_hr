@@ -253,24 +253,27 @@ def process_shift_attendance_now(shift: str, employee: str) -> None:
 		return
 
 	# jobs run as the enqueuing user (the employee); attendance marking needs HR rights
+	previous_user = frappe.session.user
 	frappe.set_user("Administrator")
+	try:
+		shift_doc = frappe.get_doc("Shift Type", shift)
+		if not cint(shift_doc.enable_auto_attendance):
+			return
 
-	shift_doc = frappe.get_doc("Shift Type", shift)
-	if not cint(shift_doc.enable_auto_attendance):
-		return
+		last_log = (
+			frappe.qb.from_(log).select(log.shift_actual_end).where(
+				(log.employee == employee) & (log.shift == shift)
+				& (log.attendance.isnull() | (log.attendance == "")) & native
+			).orderby(log.shift_actual_end, order=frappe.qb.desc).limit(1).run(as_dict=True)
+		)
+		if last_log and last_log[0].shift_actual_end:
+			last_sync = get_datetime(last_log[0].shift_actual_end) + timedelta(minutes=1)
+			frappe.db.set_value("Shift Type", shift, "last_sync_of_checkin", last_sync)
+			shift_doc.last_sync_of_checkin = last_sync
 
-	last_log = (
-		frappe.qb.from_(log).select(log.shift_actual_end).where(
-			(log.employee == employee) & (log.shift == shift)
-			& (log.attendance.isnull() | (log.attendance == "")) & native
-		).orderby(log.shift_actual_end, order=frappe.qb.desc).limit(1).run(as_dict=True)
-	)
-	if last_log and last_log[0].shift_actual_end:
-		last_sync = get_datetime(last_log[0].shift_actual_end) + timedelta(minutes=1)
-		frappe.db.set_value("Shift Type", shift, "last_sync_of_checkin", last_sync)
-		shift_doc.last_sync_of_checkin = last_sync
-
-	shift_doc.process_auto_attendance()
+		shift_doc.process_auto_attendance()
+	finally:
+		frappe.set_user(previous_user)
 
 
 def get_checkout_cutoff(open_checkin) -> "datetime":

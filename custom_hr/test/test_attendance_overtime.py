@@ -118,3 +118,38 @@ class TestAttendanceOvertime(unittest.TestCase):
 		with patch.object(svc, "stamp_employee_date") as stamp:
 			svc.clear_request_attendances(doc)
 		stamp.assert_called_once_with("EMP-1", "2026-10-20", exclude_request="LEMBUR-1")
+
+	def test_sync_existing_attendances_batches_updates_and_skips_matching(self):
+		day = frappe.utils.getdate("2026-10-20")
+		reqs = [frappe._dict(name="LEMBUR-1", date=day)]
+		req_emps = [frappe._dict(parent="LEMBUR-1", employee="EMP-1"), frappe._dict(parent="LEMBUR-1", employee="EMP-2")]
+		att_1 = frappe._dict(
+			name="HR-ATT-1", employee="EMP-1", attendance_date=day,
+			actual_overtime_duration=1.5, overtime_type=None, overtime_request=None,
+			approved_overtime_hours=0.0, paid_overtime_hours=0.0,
+		)
+		att_2 = frappe._dict(
+			name="HR-ATT-2", employee="EMP-2", attendance_date=day,
+			actual_overtime_duration=2.0, overtime_type="Lembur", overtime_request="LEMBUR-1",
+			approved_overtime_hours=2.0, paid_overtime_hours=2.0,
+		)
+		planned = {
+			("EMP-1", day): frappe._dict(request="LEMBUR-1", hours=2.0, overtime_type="Lembur"),
+			("EMP-2", day): frappe._dict(request="LEMBUR-1", hours=2.0, overtime_type="Lembur"),
+		}
+		with (
+			patch("frappe.db.has_column", return_value=True),
+			patch("frappe.get_all", side_effect=[reqs, req_emps, [], [att_2], [att_1, att_2]]) as get_all,
+			patch.object(svc, "approved_overtime_requests", return_value=planned) as approved,
+			patch("frappe.db.set_value") as set_val,
+		):
+			svc.sync_existing_attendances()
+
+		approved.assert_called_once_with(day, day)
+		self.assertEqual(get_all.call_count, 5)
+		set_val.assert_called_once_with(
+			"Attendance",
+			"HR-ATT-1",
+			{"overtime_request": "LEMBUR-1", "overtime_type": "Lembur", "approved_overtime_hours": 2.0, "paid_overtime_hours": 1.5},
+			update_modified=False,
+		)

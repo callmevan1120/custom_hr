@@ -49,30 +49,64 @@ const cameraActive = ref(false)
 const fallbackNeeded = ref(false)
 const statusText = ref("")
 let stream = null
+let cameraGeneration = 0
+let permissionTimer = null
+let disposed = false
 const facing = ref("user")
 
 function stopCamera() {
+	cameraGeneration++
+	if (permissionTimer) {
+		clearTimeout(permissionTimer)
+		permissionTimer = null
+	}
 	stream?.getTracks().forEach((track) => track.stop())
 	stream = null
+	if (videoEl.value) {
+		videoEl.value.srcObject = null
+	}
 	cameraActive.value = false
 }
 
 async function startCamera() {
 	stopCamera()
+	if (disposed) return
+	const generation = cameraGeneration
 	fallbackNeeded.value = false
 	statusText.value = __("Starting camera...")
 	// An unanswered permission prompt never rejects: offer the device camera after a few seconds.
-	const timer = setTimeout(() => { if (!cameraActive.value) fallbackNeeded.value = true }, 6000)
+	permissionTimer = setTimeout(() => {
+		if (!disposed && generation === cameraGeneration && !cameraActive.value) {
+			fallbackNeeded.value = true
+		}
+	}, 6000)
 	try {
-		stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing.value, width: { ideal: 1280 } }, audio: false })
+		const nextStream = await navigator.mediaDevices.getUserMedia({
+			video: { facingMode: facing.value, width: { ideal: 1280 } },
+			audio: false,
+		})
+		if (disposed || generation !== cameraGeneration || !videoEl.value) {
+			nextStream.getTracks().forEach((track) => track.stop())
+			return
+		}
+		stream = nextStream
 		videoEl.value.srcObject = stream
+		await videoEl.value.play().catch(() => {})
+		if (disposed || generation !== cameraGeneration) {
+			stopCamera()
+			return
+		}
 		cameraActive.value = true
 		fallbackNeeded.value = false
 	} catch {
+		if (disposed || generation !== cameraGeneration) return
 		statusText.value = __("Unable to access the camera")
 		fallbackNeeded.value = true
 	} finally {
-		clearTimeout(timer)
+		if (permissionTimer) {
+			clearTimeout(permissionTimer)
+			permissionTimer = null
+		}
 	}
 }
 
@@ -101,18 +135,39 @@ function capture() {
 	emit("captured", toDataUrl(video, video.videoWidth, video.videoHeight, facing.value === "user"))
 }
 
-function handleFile(event) {
+async function handleFile(event) {
 	const file = event.target.files?.[0]
 	event.target.value = ""
 	if (!file) return
+	if (typeof createImageBitmap === "function") {
+		try {
+			const bitmap = await createImageBitmap(file, { resizeWidth: MAX_SIDE, imageOrientation: "from-image" })
+			try {
+				if (!disposed) emit("captured", toDataUrl(bitmap, bitmap.width, bitmap.height))
+			} finally {
+				bitmap.close?.()
+			}
+			return
+		} catch {
+			// older browsers reject options: fall through to Image element decode
+		}
+	}
+	const url = URL.createObjectURL(file)
 	const image = new Image()
 	image.onload = () => {
-		emit("captured", toDataUrl(image, image.naturalWidth, image.naturalHeight))
-		URL.revokeObjectURL(image.src)
+		try {
+			if (!disposed) emit("captured", toDataUrl(image, image.naturalWidth, image.naturalHeight))
+		} finally {
+			URL.revokeObjectURL(url)
+		}
 	}
-	image.src = URL.createObjectURL(file)
+	image.onerror = () => URL.revokeObjectURL(url)
+	image.src = url
 }
 
 onMounted(startCamera)
-onBeforeUnmount(stopCamera)
+onBeforeUnmount(() => {
+	disposed = true
+	stopCamera()
+})
 </script>

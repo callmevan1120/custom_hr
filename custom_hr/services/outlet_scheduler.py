@@ -114,6 +114,7 @@ def recover_outlet_sessions():
 					title="Outlet session recovery discovery failed", message=f"IN: {row.name}\n{frappe.get_traceback()}",
 					reference_doctype="Employee Checkin", reference_name=row.name, defer_insert=True,
 				)
+				frappe.db.set_value("Employee Checkin", row.name, "skip_auto_attendance", 1, update_modified=False)
 		cursor = rows[-1].name
 	return queued
 

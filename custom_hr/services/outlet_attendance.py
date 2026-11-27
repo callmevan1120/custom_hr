@@ -15,6 +15,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, get_datetime, getdate
 
+from custom_hr.services.attendance_duration import format_duration
 from custom_hr.services.outlet_checkin import (
 	LOCKED_FIELDS,
 	OUT_COPY_FIELDS,
@@ -118,6 +119,11 @@ def calculate_session_attendance(entry, checkout=None, *, half_holiday=False, fi
 		max(working_hours - float(policy["standard_working_hours"]), 0)
 		if checkout and status == "Present" and policy["allow_overtime"] else 0
 	)
+	working_duration = format_duration(round(working_hours * 60)) if working_hours else ("0 min" if checkout else "")
+	shift_start = get_datetime(entry.shift_start) if entry.get("shift_start") else None
+	shift_end = get_datetime(entry.shift_end) if entry.get("shift_end") else None
+	late_minutes = int((in_time - shift_start).total_seconds() // 60) if late and shift_start else 0
+	early_minutes = int((shift_end - out_time).total_seconds() // 60) if early and out_time and shift_end else 0
 	return frappe._dict(
 		employee=entry.employee, company=policy["company"], attendance_date=getdate(entry.shift_work_date),
 		shift=entry.shift, status=status, working_hours=working_hours, in_time=in_time, out_time=out_time,
@@ -126,6 +132,9 @@ def calculate_session_attendance(entry, checkout=None, *, half_holiday=False, fi
 		attendance_source="Outlet", outlet_at_checkin=entry.outlet_at_checkin,
 		source_checkin=entry.name, source_checkout=checkout.name if checkout else None,
 		missing_checkout=int(not checkout), working_hours_source="Actual Logs" if checkout else "Locked Shift Allocation",
+		working_duration=working_duration,
+		late_entry_duration=format_duration(late_minutes) if late_minutes > 0 else "",
+		early_exit_duration=format_duration(early_minutes) if early_minutes > 0 else "",
 	)
 
 
@@ -194,6 +203,12 @@ def _link_logs(entry, checkout, attendance):
 			frappe.db.set_value("Employee Checkin", row.name, "attendance", attendance, update_modified=False)
 
 
+def _skip_logs(entry, checkout):
+	for row in (entry, checkout):
+		if row and not cint(row.get("skip_auto_attendance")):
+			frappe.db.set_value("Employee Checkin", row.name, "skip_auto_attendance", 1, update_modified=False)
+
+
 def _process_session(source_checkin, source_checkout, *, finalize_missing=False):
 	entry, checkout, policy = _read_session(source_checkin, source_checkout, finalize_missing=finalize_missing)
 	if cint(entry.skip_auto_attendance) or cint(entry.offshift):
@@ -224,6 +239,7 @@ def _process_session(source_checkin, source_checkout, *, finalize_missing=False)
 		# A cancelled result is an administrative decision, not an invitation to
 		# recreate it on retry. A leave's attendance cancelled with that leave
 		# (Cuti/Izin withdrawn) is not, so the employee's real session counts.
+		_skip_logs(entry, checkout)
 		return {"status": "skipped", "reason": "cancelled_attendance"}
 	leaves = _approved_leaves(entry)
 	if len(leaves) > 1:

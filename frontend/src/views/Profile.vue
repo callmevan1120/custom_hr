@@ -292,17 +292,19 @@ const logout = async () => {
 
 
 
+const onListUpdate = (data) => {
+	if (data.doctype === DOCTYPE && data.name === employee.data?.name) {
+		employeeDoc.reload()
+	}
+}
+
 onMounted(() => {
 	socket.emit("doctype_subscribe", DOCTYPE)
-	socket.on("list_update", (data) => {
-		if (data.doctype === DOCTYPE && data.name === employee.data.name) {
-			employeeDoc.reload()
-		}
-	})
+	socket.on("list_update", onListUpdate)
 })
 
 onBeforeUnmount(() => {
 	socket.emit("doctype_unsubscribe", DOCTYPE)
-	socket.off("list_update")
+	socket.off("list_update", onListUpdate)
 })
 </script>

@@ -218,7 +218,7 @@ const scrollContainer = ref(null)
 const hasNextPage = ref(true)
 const listOptions = ref({
 	doctype: props.doctype,
-	fields: props.fields,
+	fields: [...props.fields],
 	group_by: props.groupBy,
 	order_by: `\`tab${props.doctype}\`.modified desc`,
 	page_length: 50,
@@ -359,7 +359,7 @@ function fetchDocumentList(start = 0) {
 
 	if (appliedFilters.value) filters.push(...appliedFilters.value)
 
-	if (workflowStateField.value) {
+	if (workflowStateField.value && !listOptions.value.fields.includes(workflowStateField.value)) {
 		listOptions.value.fields.push(workflowStateField.value)
 	}
 
@@ -371,7 +371,7 @@ function fetchDocumentList(start = 0) {
 }
 
 const handleScroll = debounce(() => {
-	if (!hasNextPage.value) return
+	if (!hasNextPage.value || documents.loading) return
 
 	const { scrollTop, scrollHeight, clientHeight } = scrollContainer.value
 	const scrollPercentage = (scrollTop / (scrollHeight - clientHeight)) * 100

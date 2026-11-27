@@ -11,8 +11,11 @@
 </template>
 
 <script setup>
+import { inject } from "vue"
 import { IonPage } from "@ionic/vue"
 import ListView from "@/components/ListView.vue"
+
+const __ = inject("$translate")
 
 
 const EXPENSE_CLAIM_FIELDS = [

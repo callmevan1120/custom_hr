@@ -196,7 +196,7 @@ def _fetch_gallery(
 	if search:
 		filters["employee_name"] = ["like", f"%{search}%"]
 
-	start, page_length = cint(start) or 0, min(cint(page_length) or 20, 500)  # the gallery's largest page size
+	start, page_length = max(cint(start), 0), min(max(cint(page_length) or 20, 1), 500)  # the gallery's largest page size
 	rows = frappe.get_all(
 		"Grooming Check", filters=filters, fields=card_fields, order_by="grooming_date desc, submitted_at desc",
 		start=start, page_length=page_length + 1,

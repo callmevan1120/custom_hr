@@ -193,9 +193,10 @@ class TestRecoveryAndDispatch(TestCase):
 
 	def test_malformed_session_does_not_starve_valid_recovery(self):
 		broken = frappe._dict(name="BROKEN", employee="EMP", checkout_deadline=None)
-		with patch("frappe.db.sql", side_effect=[[broken, self.entry], []]), patch("frappe.log_error") as log:
+		with patch("frappe.db.sql", side_effect=[[broken, self.entry], []]), patch("frappe.log_error") as log, patch("frappe.db.set_value") as set_val:
 			self.assertEqual(service.recover_outlet_sessions(), 1)
 		self.assertEqual(log.call_args.kwargs["reference_name"], "BROKEN")
+		set_val.assert_called_once_with("Employee Checkin", "BROKEN", "skip_auto_attendance", 1, update_modified=False)
 
 	def test_readiness_off_still_runs_recovery_but_no_absence_dispatch(self):
 		with patch(f"{MODULE}.configuration.OUTLET_AUTO_SHIFT_READY", False), patch.object(service, "recover_outlet_sessions", return_value=3), patch("frappe.get_all") as query:

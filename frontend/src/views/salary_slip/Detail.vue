@@ -45,8 +45,10 @@
 </template>
 
 <script setup>
-import { ref, watch } from "vue"
+import { inject, ref, watch } from "vue"
 import { IonPage, IonContent } from "@ionic/vue"
+
+const __ = inject("$translate")
 
 import { createResource, ErrorMessage } from "frappe-ui"
 
