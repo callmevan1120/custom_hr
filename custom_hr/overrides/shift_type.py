@@ -93,8 +93,39 @@ class CustomShiftType(BaseShiftType):
 		frappe.db.get_value("Employee", employee, "name", for_update=True)
 		return super().mark_absent_for_dates_with_no_attendance(employee)
 
-	def get_employee_checkins(self):
-		return self._without_open_department_sessions(self._native_logs(super().get_employee_checkins()))
+	def get_employee_checkins(self, employee: str | None = None, *, sync_cutoff=None) -> list[dict]:
+		if employee or sync_cutoff:
+			filters = {
+				"skip_auto_attendance": 0,
+				"attendance": ("is", "not set"),
+				"time": (">=", self.process_attendance_after),
+				"shift_actual_end": ("<", sync_cutoff or self.last_sync_of_checkin),
+				"shift": self.name,
+				"offshift": 0,
+			}
+			if employee:
+				filters["employee"] = employee
+			logs = frappe.get_all(
+				"Employee Checkin",
+				fields=[
+					"name",
+					"employee",
+					"log_type",
+					"time",
+					"shift",
+					"shift_start",
+					"shift_end",
+					"shift_actual_start",
+					"shift_actual_end",
+					"device_id",
+					"overtime_type",
+				],
+				filters=filters,
+				order_by="employee,time",
+			)
+		else:
+			logs = super().get_employee_checkins()
+		return self._without_open_department_sessions(self._native_logs(logs))
 
 	def _process(self, logs):
 		return super()._process(self._native_logs(logs))

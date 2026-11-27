@@ -323,6 +323,41 @@ class TestNativeIsolation(TestCase):
 		doc.assert_not_called()
 		self.assertIn("attendance_source", str(sql.call_args.args[0]))
 
+	def test_realtime_checkout_processes_only_that_employee_without_mutating_shift_sync_or_marking_absent(self):
+		shift_doc = CustomShiftType({
+			"doctype": "Shift Type",
+			"name": "Shared Shift",
+			"enable_auto_attendance": 1,
+			"process_attendance_after": "2026-10-16",
+			"last_sync_of_checkin": "2026-10-17 00:00:00",
+		})
+		logs = [frappe._dict(name="IN-1", employee="EMP"), frappe._dict(name="OUT-1", employee="EMP")]
+		end_row = [frappe._dict(shift_actual_end=datetime(2026, 10, 17, 23, 59, 59))]
+		with (
+			patch("frappe.db.sql", side_effect=[["IN-1"], end_row]),
+			patch("frappe.get_doc", return_value=shift_doc),
+			patch("frappe.db.set_value") as write,
+			patch("frappe.get_all", side_effect=[logs, [], []]) as get_all,
+			patch("custom_hr.overrides.shift_type.now_datetime", return_value=datetime(2026, 10, 17, 14, 0, 0)),
+			patch.object(CustomShiftType, "_process") as process_logs,
+			patch.object(CustomShiftType, "process_auto_attendance") as full_sweep,
+			patch.object(CustomShiftType, "mark_absent_for_dates_with_no_attendance") as mark_absent,
+			patch.object(CustomShiftType, "mark_absent_for_half_day_dates") as mark_half_day,
+			patch("frappe.set_user") as set_user,
+		):
+			process_shift_attendance_now("Shared Shift", "EMP")
+
+		write.assert_not_called()
+		full_sweep.assert_not_called()
+		mark_absent.assert_not_called()
+		mark_half_day.assert_not_called()
+		process_logs.assert_called_once_with(logs)
+		checkin_query = get_all.call_args_list[0].kwargs["filters"]
+		self.assertEqual(checkin_query["employee"], "EMP")
+		self.assertEqual(checkin_query["shift_actual_end"], ("<", datetime(2026, 10, 18, 0, 0, 59)))
+		self.assertEqual(set_user.call_args_list[0].args[0], "Administrator")
+		self.assertEqual(set_user.call_args_list[-1].args[0], frappe.session.user)
+
 	def test_settled_discovery_keeps_pending_half_leave_but_skips_cancelled_and_official_dates(self):
 		rows = [
 			frappe._dict(attendance_date="2026-10-15", docstatus=2, status="Present"),

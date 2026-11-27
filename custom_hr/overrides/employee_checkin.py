@@ -238,8 +238,8 @@ def process_shift_attendance_now(shift: str, employee: str) -> None:
 	"""Process auto attendance for one employee's shift without waiting for shift end.
 
 	Called right after a check-out; only runs when the check-in of the pair is
-	still unmarked, and pulls `last_sync_of_checkin` forward so the standard
-	shift-type processor picks the logs up.
+	still unmarked, and processes only that employee's logs without advancing
+	the shared `Shift Type.last_sync_of_checkin` or sweeping colleagues for absences.
 	"""
 	log = frappe.qb.DocType("Employee Checkin")
 	native = log.attendance_source.isnull() | (log.attendance_source != "Outlet")
@@ -257,7 +257,7 @@ def process_shift_attendance_now(shift: str, employee: str) -> None:
 	frappe.set_user("Administrator")
 	try:
 		shift_doc = frappe.get_doc("Shift Type", shift)
-		if not cint(shift_doc.enable_auto_attendance):
+		if not cint(shift_doc.enable_auto_attendance) or not shift_doc.process_attendance_after:
 			return
 
 		last_log = (
@@ -266,12 +266,16 @@ def process_shift_attendance_now(shift: str, employee: str) -> None:
 				& (log.attendance.isnull() | (log.attendance == "")) & native
 			).orderby(log.shift_actual_end, order=frappe.qb.desc).limit(1).run(as_dict=True)
 		)
+		cutoff = get_datetime(shift_doc.last_sync_of_checkin) if shift_doc.last_sync_of_checkin else None
 		if last_log and last_log[0].shift_actual_end:
-			last_sync = get_datetime(last_log[0].shift_actual_end) + timedelta(minutes=1)
-			frappe.db.set_value("Shift Type", shift, "last_sync_of_checkin", last_sync)
-			shift_doc.last_sync_of_checkin = last_sync
+			candidate = get_datetime(last_log[0].shift_actual_end) + timedelta(minutes=1)
+			cutoff = max(cutoff, candidate) if cutoff else candidate
+		if not cutoff:
+			return
 
-		shift_doc.process_auto_attendance()
+		logs = shift_doc.get_employee_checkins(employee=employee, sync_cutoff=cutoff)
+		if logs:
+			shift_doc._process(logs)
 	finally:
 		frappe.set_user(previous_user)
 
