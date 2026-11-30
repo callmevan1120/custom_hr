@@ -1,7 +1,7 @@
 """Calendar scope, permissions, workflow and concurrency tests; no business writes."""
 
 import unittest
-from datetime import timedelta
+from datetime import datetime, timedelta
 from unittest.mock import MagicMock, patch
 
 import frappe
@@ -394,6 +394,14 @@ class TestLeaveCalendar(unittest.TestCase):
 		result = api.get_leave_calendar("2026-10-30", "2026-10-30", kind="leave")
 		self.attachments.assert_called_once_with("Leave Application", ["LEAVE-1"])
 		self.assertEqual(result["items"][0]["attachments"], [proof])
+
+	def test_items_carry_creation_timestamp_without_microseconds(self):
+		self.doc = leave(creation=datetime(2026, 10, 29, 8, 15, 30, 123456))
+		self.factory.return_value = self.doc
+		item = api.get_leave_calendar("2026-10-30", "2026-10-30", kind="leave")["items"][0]
+		self.assertEqual(item["creation"], "2026-10-29 08:15:30")
+		self.assertEqual(api._timestamp_text("2026-10-29 08:15:30.654321"), "2026-10-29 08:15:30")
+		self.assertIsNone(api._timestamp_text(None))
 
 
 class TestLeaveAttachments(unittest.TestCase):

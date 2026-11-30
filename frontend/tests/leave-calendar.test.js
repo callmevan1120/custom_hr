@@ -393,3 +393,12 @@ test("day dialog renders safe escaped attachment buttons and opens image or pdf 
 	assert.match(opened[0].previewHtml, /<img src="\/private\/files\/surat\.jpg"/)
 	assert.match(opened[1].previewHtml, /<iframe src="\/private\/files\/dokter\.pdf"/)
 })
+
+test("day dialog renders formatted submission time when creation is present", async () => {
+	const ui = calendar()
+	ui.frappe.datetime.str_to_user = value => `30-11-2026 ${String(value).slice(11, 16)}`
+	ui.instance.request = async () => ({ items: [{ ...item(), creation: "2026-11-30 14:22:05" }, item()] })
+	await ui.instance.load_day(ui.dialog)
+	assert.match(ui.html(), /<span class="text-muted ac-submitted">Submitted: 30-11-2026 14:22<\/span>/)
+	assert.equal((ui.html().match(/ac-submitted/g) || []).length, 1)
+})

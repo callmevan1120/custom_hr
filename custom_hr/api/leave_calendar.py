@@ -147,6 +147,14 @@ def _leave_balance(doc):
 	return {"leave_balance": balance, "exceeds_balance": bool(exceeds)}
 
 
+def _timestamp_text(value) -> str | None:
+	if not value:
+		return None
+	if isinstance(value, datetime):
+		return value.strftime("%Y-%m-%d %H:%M:%S")
+	return str(value).split(".", 1)[0]
+
+
 def _request(doc, kind, actions, workflow, overtime_row=None, attachments=None):
 	if kind == "leave":
 		employees = [{"employee": doc.employee, "employee_name": doc.employee_name or doc.employee}]
@@ -171,6 +179,7 @@ def _request(doc, kind, actions, workflow, overtime_row=None, attachments=None):
 		"status": overtime_stage_label(doc, employee_state(doc, overtime_row)) if overtime_row else (stage_label(doc.get(workflow.workflow_state_field), doc) if workflow else doc.status),
 		"details": details, "description": description, "company": doc.company,
 		"outlet": frappe.db.get_value("Employee", doc.employee, "outlet") if kind == "leave" else doc.get("outlet"),
+		"creation": _timestamp_text(doc.get("creation")),
 		"modified": str(doc.modified), "actions": actions,
 		"attachments": list(attachments or []),
 		**(_leave_balance(doc) if kind == "leave" else overtime),
