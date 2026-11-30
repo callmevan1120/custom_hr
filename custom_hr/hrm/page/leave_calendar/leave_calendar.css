@@ -50,6 +50,13 @@
 .ac-subline { display: block; margin-top: 3px; font-size: 10px; }
 .ac-kind { display: inline-block; border-radius: 4px; padding: 2px 5px; font-size: 10px; white-space: nowrap; margin-right: 5px; }
 .ac-reason { display: block; margin-top: 4px; max-width: 360px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.4; color: var(--text-muted, #67758a); }
+.ac-attachments { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.ac-attachment { font-size: 11px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-attachment::before { content: "📎 "; }
+.ac-attachment-preview { display: flex; justify-content: center; background: var(--subtle-fg, #f8fafc); border: 1px solid var(--border-color, #e3e8ef); border-radius: 6px; padding: 8px; }
+.ac-attachment-preview img { max-width: 100%; max-height: 70vh; object-fit: contain; border-radius: 4px; }
+.ac-attachment-preview iframe { width: 100%; height: 70vh; border: 0; border-radius: 4px; }
+.ac-attachment-empty { text-align: center; padding: 24px 12px; }
 .ac-balance { font-size: 11px; }
 .ac-over { color: var(--red-600, #c0392b); font-weight: 600; }
 .ac-stage { display: inline-block; padding: 4px 7px; border-radius: 5px; white-space: nowrap; font-size: 11px; }

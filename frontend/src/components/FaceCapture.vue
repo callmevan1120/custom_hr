@@ -141,6 +141,9 @@ const samplesPhoto = ref(null)
 
 let cameraStream = null
 let detectionTimer = null
+let sampleTimer = null
+let cameraGeneration = 0
+let disposed = false
 
 // face must stay detected for this many detection ticks (~500ms each) before auto capture
 const AUTO_CAPTURE_TICKS = 3
@@ -185,6 +188,11 @@ function setStatus(text, kind = "info") {
 }
 
 function stopCamera() {
+	cameraGeneration++
+	if (sampleTimer) {
+		clearTimeout(sampleTimer)
+		sampleTimer = null
+	}
 	if (detectionTimer) {
 		clearInterval(detectionTimer)
 		detectionTimer = null
@@ -222,18 +230,28 @@ function cameraErrorText(error) {
 	return `${__(CAMERA_ERRORS[name] || "Kamera tidak bisa dinyalakan.")} (${name}) ${__("Silakan ambil foto dengan kamera HP.")}`
 }
 
-async function startCamera(attempt = 1) {
-	if (cameraActive.value) return
+async function startCamera(attempt = 1, generation = ++cameraGeneration) {
+	if (cameraActive.value || disposed || generation !== cameraGeneration) return
 
 	try {
-		cameraStream = await navigator.mediaDevices.getUserMedia({ video: CAMERA_ATTEMPTS[attempt - 1], audio: false })
+		const stream = await navigator.mediaDevices.getUserMedia({ video: CAMERA_ATTEMPTS[attempt - 1], audio: false })
+		if (disposed || generation !== cameraGeneration || !videoEl.value) {
+			stream.getTracks().forEach((track) => track.stop())
+			return
+		}
+		cameraStream = stream
 		videoEl.value.srcObject = cameraStream
 		await videoEl.value.play().catch(() => {})
+		if (disposed || generation !== cameraGeneration) {
+			stopCamera()
+			return
+		}
 		cameraActive.value = true
 		fallbackNeeded.value = false
 		setStatus(currentPrompt.value, "info")
 		startDetectionLoop()
 	} catch (error) {
+		if (disposed || generation !== cameraGeneration) return
 		const errorName = error?.name || ""
 		const permissionDenied = ["NotAllowedError", "SecurityError"].includes(errorName)
 
@@ -247,7 +265,8 @@ async function startCamera(attempt = 1) {
 		if (attempt < CAMERA_ATTEMPTS.length) {
 			setStatus(__("Starting camera..."), "info")
 			await new Promise((resolve) => setTimeout(resolve, 800))
-			return startCamera(attempt + 1)
+			if (disposed || generation !== cameraGeneration) return
+			return startCamera(attempt + 1, generation)
 		}
 
 		fallbackNeeded.value = true
@@ -358,9 +377,11 @@ async function captureSample() {
 				__("Sample {0}/{1} captured.", [samples.value.length, props.samplesRequired]),
 				"success"
 			)
-			setTimeout(() => {
+			if (sampleTimer) clearTimeout(sampleTimer)
+			sampleTimer = setTimeout(() => {
+				sampleTimer = null
 				lastSamplePhoto.value = null
-				if (cameraActive.value) {
+				if (!disposed && cameraActive.value) {
 					setStatus(currentPrompt.value, "info")
 				}
 			}, 900)
@@ -464,9 +485,12 @@ onMounted(async () => {
 	try {
 		await loadFaceModels()
 	} catch (error) {
-		setStatus(__("Failed to load face models. Please check your connection."), "error")
+		if (!disposed) {
+			setStatus(__("Failed to load face models. Please check your connection."), "error")
+		}
 		return
 	}
+	if (disposed) return
 
 	if (!navigator.mediaDevices?.getUserMedia) {
 		fallbackNeeded.value = true
@@ -478,6 +502,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+	disposed = true
 	stopCamera()
 })
 </script>

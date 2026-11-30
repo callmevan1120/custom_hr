@@ -32,7 +32,13 @@ from custom_hr.services.outlet_shift import normalize_checkin_datetime, outlet_s
 def validate_checkin_location(latitude=None, longitude=None, log_type=None, expected_checkin=None):
 	"""Advisory preflight only: no punch, face verification or attendance writes."""
 	from hrms.hr.doctype.employee_checkin.employee_checkin import EmployeeCheckin
-	from custom_hr.services.outlet_geofence import validate_department_geofence, validate_outlet_geofence
+	from custom_hr.services.business_trip import checkin_business_trip
+	from custom_hr.services.outlet_geofence import (
+		device_position,
+		require_gps,
+		validate_department_geofence,
+		validate_outlet_geofence,
+	)
 
 	context = get_checkin_context()
 	if not context["allowed"]:
@@ -49,11 +55,16 @@ def validate_checkin_location(latitude=None, longitude=None, log_type=None, expe
 		"time": get_datetime(context["server_time"]), "log_type": log_type,
 		"latitude": latitude, "longitude": longitude,
 		"attendance_source": context["mode"], "outlet_at_checkin": context["outlet"],
+		"shift_work_date": context.get("shift_work_date"),
 	})
 	if not validate_outlet_geofence(probe) and not validate_department_geofence(probe):
 		# Call native methods directly; the override prepares a real session and
 		# requires face verification, neither of which belongs in a location probe.
 		EmployeeCheckin.fetch_shift(probe)
+		if checkin_business_trip(probe):
+			lat, lon = device_position(probe)
+			require_gps(lat, lon)
+			return {"valid": True}
 		EmployeeCheckin.validate_distance_from_shift_location(probe)
 	return {"valid": True}
 

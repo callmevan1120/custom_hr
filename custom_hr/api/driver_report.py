@@ -111,7 +111,7 @@ def get_driver_report_gallery(company=None, employee=None, dilihat=None, from_da
 		filters["dilihat"] = cint(dilihat)
 	if search:
 		filters["employee_name"] = ["like", f"%{search}%"]
-	start, page_length = cint(start) or 0, min(cint(page_length) or 20, 500)
+	start, page_length = max(cint(start), 0), min(max(cint(page_length) or 20, 1), 500)
 	rows = frappe.get_all(DOCTYPE, filters=filters, fields=CARD_FIELDS, order_by="report_date desc, submitted_at desc", start=start, page_length=page_length)
 	return {"rows": rows, "total": frappe.db.count(DOCTYPE, filters)}
 

@@ -359,3 +359,37 @@ test("the company filter options are fetched with GET, the only method approver_
 	// frappe.xcall defaults to POST, which the GET-only endpoint answers with "Not permitted"
 	assert.match(source, /frappe\.xcall\("custom_hr\.api\.leave_calendar\.approver_companies", \{\}, "GET"\)/)
 })
+
+test("day dialog renders safe escaped attachment buttons and opens image or pdf preview dialogs", async () => {
+	const ui = calendar()
+	const opened = []
+	ui.frappe.ui = {
+		Dialog: class {
+			constructor(opts) {
+				this.opts = opts
+				this.previewHtml = ""
+				this.fields_dict = { preview: { $wrapper: { html: v => { this.previewHtml = v } } } }
+			}
+			show() { opened.push(this) }
+		},
+	}
+	const row = {
+		...item(),
+		attachments: [
+			{ name: "F-1", file_name: 'surat_<img src=x>.jpg', file_url: "/private/files/surat.jpg", is_image: true },
+			{ name: "F-2", file_name: "dokter.pdf", file_url: "/private/files/dokter.pdf", is_image: false },
+			{ name: "F-3", file_name: "bad.html", file_url: "javascript:alert(1)", is_image: false },
+		],
+	}
+	ui.instance.request = async () => ({ items: [row] })
+	await ui.instance.load_day(ui.dialog)
+	assert.equal((ui.html().match(/class="btn btn-xs btn-default ac-attachment"/g) || []).length, 2)
+	assert.ok(ui.html().includes("surat_&lt;img src=x&gt;.jpg"))
+	assert.ok(!ui.html().includes("javascript:alert"))
+
+	ui.instance.open_attachment(row.attachments[0], row)
+	ui.instance.open_attachment(row.attachments[1], row)
+	assert.equal(opened.length, 2)
+	assert.match(opened[0].previewHtml, /<img src="\/private\/files\/surat\.jpg"/)
+	assert.match(opened[1].previewHtml, /<iframe src="\/private\/files\/dokter\.pdf"/)
+})

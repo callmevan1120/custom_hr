@@ -17,6 +17,23 @@ def paid_hours(actual_hours: float, approved_hours: float) -> float:
 	return flt(min(actual, approved), 2)
 
 
+def _format_values(info, actual_overtime_duration: float) -> dict:
+	if not info:
+		return {
+			"overtime_request": None,
+			"overtime_type": None,
+			"approved_overtime_hours": 0.0,
+			"paid_overtime_hours": 0.0,
+		}
+	approved = flt(info.hours, 2)
+	return {
+		"overtime_request": info.request,
+		"overtime_type": info.get("overtime_type") or None,
+		"approved_overtime_hours": approved,
+		"paid_overtime_hours": paid_hours(actual_overtime_duration, approved),
+	}
+
+
 def _resolved_values(
 	employee: str,
 	day,
@@ -24,14 +41,8 @@ def _resolved_values(
 	*,
 	exclude_request: str | None = None,
 ) -> dict:
-	empty = {
-		"overtime_request": None,
-		"overtime_type": None,
-		"approved_overtime_hours": 0.0,
-		"paid_overtime_hours": 0.0,
-	}
 	if not employee or not day:
-		return empty
+		return _format_values(None, actual_overtime_duration)
 
 	target_day = getdate(day)
 	planned = approved_overtime_requests(
@@ -40,17 +51,20 @@ def _resolved_values(
 		employee=employee,
 		exclude_request=exclude_request,
 	)
-	info = planned.get((employee, target_day))
-	if not info:
-		return empty
+	return _format_values(planned.get((employee, target_day)), actual_overtime_duration)
 
-	approved = flt(info.hours, 2)
-	return {
-		"overtime_request": info.request,
-		"overtime_type": info.get("overtime_type") or None,
-		"approved_overtime_hours": approved,
-		"paid_overtime_hours": paid_hours(actual_overtime_duration, approved),
-	}
+
+def _apply_attendance_values(att, values: dict) -> None:
+	changed = any(
+		(
+			att.get(field) != val
+			if field in ("overtime_request", "overtime_type")
+			else flt(att.get(field), 2) != flt(val, 2)
+		)
+		for field, val in values.items()
+	)
+	if changed:
+		frappe.db.set_value("Attendance", att.name, values, update_modified=False)
 
 
 def fill_attendance_overtime(doc, method=None) -> None:
@@ -79,23 +93,17 @@ def stamp_employee_date(employee: str, day, *, exclude_request: str | None = Non
 		],
 		ignore_permissions=True,
 	)
+	if not attendances:
+		return
+	planned = approved_overtime_requests(
+		target_day,
+		target_day,
+		employee=employee,
+		exclude_request=exclude_request,
+	)
+	info = planned.get((employee, target_day))
 	for att in attendances:
-		values = _resolved_values(
-			employee,
-			target_day,
-			att.actual_overtime_duration,
-			exclude_request=exclude_request,
-		)
-		changed = any(
-			(
-				att.get(field) != val
-				if field in ("overtime_request", "overtime_type")
-				else flt(att.get(field), 2) != flt(val, 2)
-			)
-			for field, val in values.items()
-		)
-		if changed:
-			frappe.db.set_value("Attendance", att.name, values, update_modified=False)
+		_apply_attendance_values(att, _format_values(info, att.actual_overtime_duration))
 
 
 def _sync_request(doc, *, exclude_request: str | None = None) -> None:
@@ -146,15 +154,51 @@ def sync_existing_attendances() -> None:
 			if row.employee and row.parent in date_by_req:
 				pairs.add((row.employee, date_by_req[row.parent]))
 
+	att_fields = [
+		"name",
+		"employee",
+		"attendance_date",
+		"actual_overtime_duration",
+		"overtime_type",
+		"overtime_request",
+		"approved_overtime_hours",
+		"paid_overtime_hours",
+	]
+	attendances_by_name = {}
 	for field in ("overtime_request", "overtime_type"):
 		for att in frappe.get_all(
 			"Attendance",
 			filters={field: ["is", "set"], "docstatus": ["!=", 2]},
-			fields=["employee", "attendance_date"],
+			fields=att_fields,
 			ignore_permissions=True,
 		):
 			if att.employee and att.attendance_date:
+				attendances_by_name[att.name] = att
 				pairs.add((att.employee, getdate(att.attendance_date)))
 
-	for employee, day in sorted(pairs, key=lambda p: (str(p[1]), p[0])):
-		stamp_employee_date(employee, day)
+	if not pairs:
+		return
+
+	days = [day for _emp, day in pairs]
+	min_day, max_day = min(days), max(days)
+	planned = approved_overtime_requests(min_day, max_day)
+
+	employees = sorted({emp for emp, _day in pairs})
+	for att in frappe.get_all(
+		"Attendance",
+		filters={
+			"employee": ["in", employees],
+			"attendance_date": ["between", [min_day, max_day]],
+			"docstatus": ["!=", 2],
+		},
+		fields=att_fields,
+		ignore_permissions=True,
+	):
+		attendances_by_name[att.name] = att
+
+	for att in attendances_by_name.values():
+		day = getdate(att.attendance_date)
+		if (att.employee, day) not in pairs:
+			continue
+		info = planned.get((att.employee, day))
+		_apply_attendance_values(att, _format_values(info, att.actual_overtime_duration))

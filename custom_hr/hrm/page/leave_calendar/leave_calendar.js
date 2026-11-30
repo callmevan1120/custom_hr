@@ -117,6 +117,12 @@ class LeaveCalendar {
 			frappe.confirm(__("{0} request from {1} ({2})?", [action.kind === "approve" ? __("Approve") : __("Reject"), frappe.utils.escape_html(person.employee_name), frappe.utils.escape_html(item.name)]) + " " + note, () => this.decide(dialog, item, action));
 		});
 		const body = dialog.fields_dict.body.$wrapper;
+		body.on("click", ".ac-attachment", (event) => {
+			const button = event.currentTarget;
+			const item = dialog.approval_items?.[Number(button.dataset.index)];
+			const attachment = item?.attachments?.[Number(button.dataset.att)];
+			if (attachment) this.open_attachment(attachment, item);
+		});
 		body.on("click", ".ac-time", (event) => this.open_time_editor(dialog, event.currentTarget));
 		// Enter or leaving the field saves; Esc puts the text back.
 		body.on("focusout", ".ac-hours", (event) => this.save_time(dialog, event.currentTarget.closest(".ac-time-wrap")));
@@ -137,6 +143,41 @@ class LeaveCalendar {
 		return `<div class="ac-subline ac-balance${item.exceeds_balance ? " ac-over" : ""}">${__("Remaining balance")}: <b>${Number(item.leave_balance)}</b> ${__("days")}${over}</div>`;
 	}
 
+	safe_url(url) {
+		const value = String(url || "").trim();
+		return value.startsWith("/") || /^https?:\/\//i.test(value) ? value : "";
+	}
+
+	attachments_html(item, index) {
+		const files = (item.attachments || []).filter(att => this.safe_url(att?.file_url));
+		if (!files.length) return "";
+		const escape = value => frappe.utils.escape_html(String(value || ""));
+		return `<div class="ac-attachments">${files.map((att, attIndex) => `<button type="button" class="btn btn-xs btn-default ac-attachment" data-index="${index}" data-att="${attIndex}" title="${escape(att.file_name)}">${escape(att.file_name || __("Attachment"))}</button>`).join("")}</div>`;
+	}
+
+	open_attachment(att, item) {
+		const url = this.safe_url(att?.file_url);
+		if (!url) return;
+		const escape = value => frappe.utils.escape_html(String(value || ""));
+		const label = att.file_name || __("Attachment");
+		const owner = item?.employees?.[0]?.employee_name || item?.name || "";
+		const isPdf = !att.is_image && /\.pdf($|\?)/i.test(url);
+		const preview = new frappe.ui.Dialog({
+			title: owner ? `${owner} · ${label}` : label,
+			size: "large",
+			fields: [{ fieldname: "preview", fieldtype: "HTML" }],
+			primary_action_label: __("Open in New Tab"),
+			primary_action: () => window.open(url, "_blank", "noopener,noreferrer"),
+		});
+		const html = att.is_image
+			? `<div class="ac-attachment-preview"><img src="${escape(url)}" alt="${escape(label)}"></div>`
+			: isPdf
+				? `<div class="ac-attachment-preview"><iframe src="${escape(url)}" title="${escape(label)}"></iframe></div>`
+				: `<div class="ac-attachment-empty"><p>${escape(label)}</p><a class="btn btn-default btn-sm" href="${escape(url)}" target="_blank" rel="noopener noreferrer">${__("Open File")}</a></div>`;
+		preview.fields_dict.preview.$wrapper.html(html);
+		preview.show();
+	}
+
 	async load_day(dialog) {
 		const body = dialog.fields_dict.body.$wrapper;
 		const token = dialog.leave_load_token = (dialog.leave_load_token || 0) + 1;
@@ -153,7 +194,7 @@ class LeaveCalendar {
 				const [status, label] = item.kind === "overtime" ? ["overtime", __("Overtime")] : this.leave_types().find(([key]) => key === item.calendar_status) || this.leave_types()[0];
 				html += `<tr><td><strong>${escape(person.employee_name)}</strong><small class="text-muted ac-subline">${escape(person.employee)}</small>${item.company ? `<small class="text-muted ac-subline">${escape(item.company)}</small>` : ""}</td>
 					<td><span class="ac-kind ac-${status}">${escape(label)}</span> ${this.details_html(item, index)} ${item.from_date !== item.to_date ? `<small class="text-muted">(${escape(item.from_date)} – ${escape(item.to_date)})</small>` : ""}
-					<div class="ac-subline"><button class="btn btn-link ac-open" data-index="${index}">${escape(item.name)}</button></div>${this.balance_html(item)}${item.description ? `<div class="ac-reason">${escape(item.description)}</div>` : ""}</td>
+					<div class="ac-subline"><button class="btn btn-link ac-open" data-index="${index}">${escape(item.name)}</button></div>${this.balance_html(item)}${item.description ? `<div class="ac-reason">${escape(item.description)}</div>` : ""}${this.attachments_html(item, index)}</td>
 					<td><span class="ac-stage ac-${item.kind === "overtime" ? this.overtime_tone(item.status) : status}">${escape(item.status)}</span></td>
 					<td><div class="ac-request-actions">${item.actions.length ? item.actions.map((action, actionIndex) => `<button class="btn btn-xs ${action.kind === "approve" ? "btn-primary" : "btn-danger"} ac-decision" data-index="${index}" data-action="${actionIndex}" title="${escape(action.next_state)}">${action.kind === "approve" ? __("Approve") : __("Reject")}</button>`).join("") : `<span class="text-muted">${__("View only")}</span>`}</div></td></tr>`;
 			});

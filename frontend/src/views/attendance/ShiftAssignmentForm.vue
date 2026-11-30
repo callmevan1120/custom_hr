@@ -22,6 +22,7 @@ import { ref, watch, inject } from "vue"
 import FormView from "@/components/FormView.vue"
 
 const employee = inject("$employee")
+const __ = inject("$translate")
 
 const props = defineProps({
 	id: {
@@ -50,7 +51,7 @@ const formFields = createResource({
 watch(
 	() => shiftAssignment.value.employee,
 	(employee_id) => {
-		if (props.id && employee_id !== employee.data.name) {
+		if (props.id && employee_id !== employee.data?.name) {
 			// if employee is not the current user, set form as read only
 			setFormReadOnly()
 		}
@@ -66,7 +67,7 @@ watch(
 
 // helper functions
 function setFormReadOnly() {
-	formFields.data.map((field) => (field.read_only = true))
+	formFields.data?.map((field) => (field.read_only = true))
 }
 
 function validateDates(start_date, end_date) {
@@ -74,12 +75,12 @@ function validateDates(start_date, end_date) {
 
 	const error_message = start_date > end_date ? __("End Date cannot be before Start Date") : ""
 
-	const start_date_field = formFields.data.find((field) => field.fieldname === "start_date")
-	start_date_field.error_message = error_message
+	const start_date_field = formFields.data?.find((field) => field.fieldname === "start_date")
+	if (start_date_field) start_date_field.error_message = error_message
 }
 
 function validateForm() {
-	shiftAssignment.value.employee = employee.data.name
+	if (employee.data?.name) shiftAssignment.value.employee = employee.data.name
 }
 </script>
 

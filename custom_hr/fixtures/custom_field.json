@@ -2450,5 +2450,33 @@
   "depends_on": "eval:doc.berlaku_untuk !== 'Khusus Outlet'",
   "module": "HRM",
   "description": "Jika diisi, jenis izin/cuti ini hanya muncul untuk karyawan pada Department tersebut."
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Employee Checkin",
+  "name": "Employee Checkin-perjalanan_dinas",
+  "fieldname": "perjalanan_dinas",
+  "fieldtype": "Link",
+  "label": "Perjalanan Dinas",
+  "options": "Perjalanan Dinas",
+  "insert_after": "attendance_source",
+  "read_only": 1,
+  "in_standard_filter": 1,
+  "module": "HRM",
+  "description": "Terisi otomatis jika karyawan sedang dalam Perjalanan Dinas yang disubmit."
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Attendance",
+  "name": "Attendance-perjalanan_dinas",
+  "fieldname": "perjalanan_dinas",
+  "fieldtype": "Link",
+  "label": "Perjalanan Dinas",
+  "options": "Perjalanan Dinas",
+  "insert_after": "shift",
+  "read_only": 1,
+  "in_standard_filter": 1,
+  "module": "HRM",
+  "description": "Terisi otomatis jika karyawan sedang dalam Perjalanan Dinas yang disubmit."
  }
 ]

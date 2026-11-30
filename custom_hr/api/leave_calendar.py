@@ -23,6 +23,53 @@ ENABLED_KINDS = frozenset({"leave", "overtime"})
 HR_ROLES = {"HR Manager", "System Manager"}
 MAX_REQUESTS = 500
 LEAVE_CALENDAR_STATUSES = ("leave_request", "approved_leave", "rejected", "cancelled")
+IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp")
+IMAGE_TYPES = frozenset({"PNG", "JPG", "JPEG", "GIF", "WEBP", "BMP"})
+
+
+def _safe_file_url(url: str | None) -> str | None:
+	cleaned = (url or "").strip()
+	if not cleaned:
+		return None
+	if cleaned.startswith("/") or cleaned.startswith(("http://", "https://")):
+		return cleaned
+	return None
+
+
+def _is_image_attachment(file_url: str, file_name: str, file_type: str | None) -> bool:
+	if (file_type or "").strip().upper() in IMAGE_TYPES:
+		return True
+	lowered = (file_name or file_url).lower()
+	return lowered.endswith(IMAGE_EXTENSIONS)
+
+
+def _attachments_by_doc(doctype: str, names: list[str]) -> dict[str, list[dict]]:
+	"""Batch-load File attachments for readable calendar documents (no N+1 per row)."""
+	docnames = list(dict.fromkeys(str(name) for name in names if name))
+	if not docnames:
+		return {}
+	rows = frappe.get_all(
+		"File",
+		filters={"attached_to_doctype": doctype, "attached_to_name": ["in", docnames]},
+		fields=["name", "attached_to_name", "file_name", "file_url", "file_type"],
+		order_by="creation asc",
+		ignore_permissions=True,
+	)
+	grouped: dict[str, list[dict]] = {}
+	for row in rows:
+		url = _safe_file_url(row.get("file_url"))
+		if not url:
+			continue
+		file_name = (row.get("file_name") or url.rsplit("/", 1)[-1] or row.get("name") or "").strip()
+		grouped.setdefault(row.attached_to_name, []).append(
+			{
+				"name": row.get("name"),
+				"file_name": file_name,
+				"file_url": url,
+				"is_image": _is_image_attachment(url, file_name, row.get("file_type")),
+			}
+		)
+	return grouped
 
 
 def _range(start_date, end_date):
@@ -100,7 +147,7 @@ def _leave_balance(doc):
 	return {"leave_balance": balance, "exceeds_balance": bool(exceeds)}
 
 
-def _request(doc, kind, actions, workflow, overtime_row=None):
+def _request(doc, kind, actions, workflow, overtime_row=None, attachments=None):
 	if kind == "leave":
 		employees = [{"employee": doc.employee, "employee_name": doc.employee_name or doc.employee}]
 		start, end = getdate(doc.from_date), getdate(doc.to_date)
@@ -125,6 +172,7 @@ def _request(doc, kind, actions, workflow, overtime_row=None):
 		"details": details, "description": description, "company": doc.company,
 		"outlet": frappe.db.get_value("Employee", doc.employee, "outlet") if kind == "leave" else doc.get("outlet"),
 		"modified": str(doc.modified), "actions": actions,
+		"attachments": list(attachments or []),
 		**(_leave_balance(doc) if kind == "leave" else overtime),
 	}
 
@@ -178,10 +226,14 @@ def get_leave_calendar(start_date, end_date, employee=None, company=None, kind=N
 		rows = frappe.get_list(doctype, filters=filters, fields=["name"], order_by="creation asc", limit_page_length=MAX_REQUESTS + 1)
 		if len(rows) > MAX_REQUESTS:
 			frappe.throw(_("Too many requests. Narrow the date range or filters."))
+		readable_docs = []
 		for row in rows:
 			doc = frappe.get_doc(doctype, row.name)
 			if not doc.has_permission("read"):
 				continue
+			readable_docs.append(doc)
+		attachments_map = _attachments_by_doc(doctype, [doc.name for doc in readable_docs])
+		for doc in readable_docs:
 			members = doc.employees if category == "overtime" else [None]
 			for member in members:
 				if member and employee and member.employee != employee:
@@ -189,7 +241,7 @@ def get_leave_calendar(start_date, end_date, employee=None, company=None, kind=N
 				if member and staff is not None and member.employee not in staff:
 					continue
 				view = employee_view(doc, member) if member else doc
-				item = _request(doc, category, _actions(view, workflow), workflow, member)
+				item = _request(doc, category, _actions(view, workflow), workflow, member, attachments=attachments_map.get(doc.name))
 				if getdate(item["from_date"]) <= end and getdate(item["to_date"]) >= start:
 					items.append(item)
 	return {"items": items, "counts": _tally(items, start, end), "start_date": str(start), "end_date": str(end)}

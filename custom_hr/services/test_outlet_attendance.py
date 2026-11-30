@@ -278,6 +278,10 @@ class TestSessionPersistence(TestCase):
 		self.existing(docstatus=2)
 		self.assertEqual(self.run_session()["reason"], "cancelled_attendance")
 		self.writer.assert_not_called()
+		self.assertEqual(
+			[(c.args[1], c.args[2], c.args[3]) for c in self.db_write.call_args_list],
+			[(self.entry.name, "skip_auto_attendance", 1), (self.out.name, "skip_auto_attendance", 1)],
+		)
 
 	def test_attendance_cancelled_with_its_leave_does_not_block_the_session(self):
 		self.existing(docstatus=2, status="On Leave", leave_application="LEAVE-CANCELLED")

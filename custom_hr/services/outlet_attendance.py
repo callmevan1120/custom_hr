@@ -15,6 +15,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, get_datetime, getdate
 
+from custom_hr.services.attendance_duration import format_duration
 from custom_hr.services.outlet_checkin import (
 	LOCKED_FIELDS,
 	OUT_COPY_FIELDS,
@@ -88,9 +89,12 @@ def _validate_checkout(entry, checkout):
 		_fail(_("Waktu OUT berada di luar rentang sesi IN yang terkunci."))
 
 
-def calculate_session_attendance(entry, checkout=None, *, half_holiday=False, finalize_missing=False, now=None):
+def calculate_session_attendance(
+	entry, checkout=None, *, half_holiday=False, finalize_missing=False, now=None, business_trip=None
+):
 	"""Pure calculation from persisted logs/policy; never invent missing timestamps."""
 	policy = _session_policy(entry)
+	trip = business_trip or entry.get("perjalanan_dinas") or (checkout.get("perjalanan_dinas") if checkout else None)
 	in_time = get_datetime(entry.time)
 	out_time = None
 	if checkout:
@@ -103,8 +107,8 @@ def calculate_session_attendance(entry, checkout=None, *, half_holiday=False, fi
 		if policy.get("missing_checkout_status") != "Present" or policy.get("missing_checkout_hours_source") != "Locked Shift Allocation":
 			_fail(_("Kebijakan Tidak OUT pada snapshot belum didukung."))
 		working_hours = float(policy["standard_working_hours"])
-	late = bool(policy["enable_late_entry_marking"] and in_time > get_datetime(entry.shift_start) + timedelta(minutes=policy["late_entry_grace_period"]))
-	early = bool(out_time and policy["enable_early_exit_marking"] and out_time < get_datetime(entry.shift_end) - timedelta(minutes=policy["early_exit_grace_period"]))
+	late = False if trip else bool(policy["enable_late_entry_marking"] and in_time > get_datetime(entry.shift_start) + timedelta(minutes=policy["late_entry_grace_period"]))
+	early = False if trip else bool(out_time and policy["enable_early_exit_marking"] and out_time < get_datetime(entry.shift_end) - timedelta(minutes=policy["early_exit_grace_period"]))
 	divisor = 2 if half_holiday else 1
 	absent_threshold = policy["working_hours_threshold_for_absent"] / divisor
 	half_threshold = policy["working_hours_threshold_for_half_day"] / divisor
@@ -118,14 +122,23 @@ def calculate_session_attendance(entry, checkout=None, *, half_holiday=False, fi
 		max(working_hours - float(policy["standard_working_hours"]), 0)
 		if checkout and status == "Present" and policy["allow_overtime"] else 0
 	)
+	working_duration = format_duration(round(working_hours * 60)) if working_hours else ("0 min" if checkout else "")
+	shift_start = get_datetime(entry.shift_start) if entry.get("shift_start") else None
+	shift_end = get_datetime(entry.shift_end) if entry.get("shift_end") else None
+	late_minutes = int((in_time - shift_start).total_seconds() // 60) if late and shift_start else 0
+	early_minutes = int((shift_end - out_time).total_seconds() // 60) if early and out_time and shift_end else 0
 	return frappe._dict(
 		employee=entry.employee, company=policy["company"], attendance_date=getdate(entry.shift_work_date),
 		shift=entry.shift, status=status, working_hours=working_hours, in_time=in_time, out_time=out_time,
 		late_entry=int(late), early_exit=int(early), standard_working_hours=float(policy["standard_working_hours"]),
 		actual_overtime_duration=round(overtime, 2), overtime_type=policy.get("overtime_type") if overtime else None,
 		attendance_source="Outlet", outlet_at_checkin=entry.outlet_at_checkin,
+		perjalanan_dinas=trip,
 		source_checkin=entry.name, source_checkout=checkout.name if checkout else None,
 		missing_checkout=int(not checkout), working_hours_source="Actual Logs" if checkout else "Locked Shift Allocation",
+		working_duration=working_duration,
+		late_entry_duration=format_duration(late_minutes) if late_minutes > 0 else "",
+		early_exit_duration=format_duration(early_minutes) if early_minutes > 0 else "",
 	)
 
 
@@ -194,6 +207,12 @@ def _link_logs(entry, checkout, attendance):
 			frappe.db.set_value("Employee Checkin", row.name, "attendance", attendance, update_modified=False)
 
 
+def _skip_logs(entry, checkout):
+	for row in (entry, checkout):
+		if row and not cint(row.get("skip_auto_attendance")):
+			frappe.db.set_value("Employee Checkin", row.name, "skip_auto_attendance", 1, update_modified=False)
+
+
 def _process_session(source_checkin, source_checkout, *, finalize_missing=False):
 	entry, checkout, policy = _read_session(source_checkin, source_checkout, finalize_missing=finalize_missing)
 	if cint(entry.skip_auto_attendance) or cint(entry.offshift):
@@ -224,6 +243,7 @@ def _process_session(source_checkin, source_checkout, *, finalize_missing=False)
 		# A cancelled result is an administrative decision, not an invitation to
 		# recreate it on retry. A leave's attendance cancelled with that leave
 		# (Cuti/Izin withdrawn) is not, so the employee's real session counts.
+		_skip_logs(entry, checkout)
 		return {"status": "skipped", "reason": "cancelled_attendance"}
 	leaves = _approved_leaves(entry)
 	if len(leaves) > 1:
@@ -246,7 +266,10 @@ def _process_session(source_checkin, source_checkout, *, finalize_missing=False)
 	# Outlet operates on actual presences, on any calendar day. Neither its
 	# legacy Holiday List nor an employee/company calendar gates a real session
 	# or reduces working-hour thresholds. Official leave is still preserved.
-	values = calculate_session_attendance(entry, checkout, finalize_missing=finalize_missing)
+	from custom_hr.services.business_trip import active_business_trip
+
+	trip = entry.get("perjalanan_dinas") or active_business_trip(entry.employee, getdate(entry.shift_work_date))
+	values = calculate_session_attendance(entry, checkout, finalize_missing=finalize_missing, business_trip=trip)
 	if leaves:
 		leave = leaves[0]
 		is_half = bool(cint(leave.half_day) and leave.half_day_date and getdate(leave.half_day_date) == values.attendance_date)

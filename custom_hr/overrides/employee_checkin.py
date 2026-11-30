@@ -29,7 +29,14 @@ from custom_hr.services.outlet_shift import normalize_checkin_datetime
 from custom_hr.services.checkin_submission import apply_verified_face
 from custom_hr.services.checkout_window import validate_checkout_open
 from custom_hr.services.department_shift import apply_department_shift
-from custom_hr.services.outlet_geofence import coordinates, validate_department_geofence, validate_outlet_geofence
+from custom_hr.services.business_trip import checkin_business_trip, stamp_checkin
+from custom_hr.services.outlet_geofence import (
+	coordinates,
+	device_position,
+	require_gps,
+	validate_department_geofence,
+	validate_outlet_geofence,
+)
 
 # users with any of these roles bypass the self-service checkin restrictions
 SELF_SERVICE_BYPASS_ROLES = {"HR Manager", "HR User", "System Manager"}
@@ -51,6 +58,7 @@ class CustomEmployeeCheckin(BaseEmployeeCheckin):
 				frappe.throw(_("Waktu absen atau timezone site tidak valid."))
 			super().before_validate()
 			uses_outlet = prepare_or_protect_checkin(self)
+			stamp_checkin(self)
 			if uses_outlet:
 				# before_validate still runs with ignore_validate: no raw REST,
 				# face/ordinary endpoint, or HR flag can skip outlet geofencing.
@@ -77,7 +85,15 @@ class CustomEmployeeCheckin(BaseEmployeeCheckin):
 			return super().fetch_shift()
 
 	def validate_distance_from_shift_location(self):
+		if self.is_new():
+			stamp_checkin(self)
 		if not validate_outlet_geofence(self) and not validate_department_geofence(self):
+			if checkin_business_trip(self):
+				if cint(frappe.db.get_single_value("HR Settings", "allow_geolocation_tracking")) and not (self.get("name") and not self.is_new()):
+					lat, lon = device_position(self)
+					require_gps(lat, lon)
+					self.latitude, self.longitude = lat, lon
+				return
 			return super().validate_distance_from_shift_location()
 
 	def set_geolocation(self):
@@ -238,8 +254,8 @@ def process_shift_attendance_now(shift: str, employee: str) -> None:
 	"""Process auto attendance for one employee's shift without waiting for shift end.
 
 	Called right after a check-out; only runs when the check-in of the pair is
-	still unmarked, and pulls `last_sync_of_checkin` forward so the standard
-	shift-type processor picks the logs up.
+	still unmarked, and processes only that employee's logs without advancing
+	the shared `Shift Type.last_sync_of_checkin` or sweeping colleagues for absences.
 	"""
 	log = frappe.qb.DocType("Employee Checkin")
 	native = log.attendance_source.isnull() | (log.attendance_source != "Outlet")
@@ -253,24 +269,31 @@ def process_shift_attendance_now(shift: str, employee: str) -> None:
 		return
 
 	# jobs run as the enqueuing user (the employee); attendance marking needs HR rights
+	previous_user = frappe.session.user
 	frappe.set_user("Administrator")
+	try:
+		shift_doc = frappe.get_doc("Shift Type", shift)
+		if not cint(shift_doc.enable_auto_attendance) or not shift_doc.process_attendance_after:
+			return
 
-	shift_doc = frappe.get_doc("Shift Type", shift)
-	if not cint(shift_doc.enable_auto_attendance):
-		return
+		last_log = (
+			frappe.qb.from_(log).select(log.shift_actual_end).where(
+				(log.employee == employee) & (log.shift == shift)
+				& (log.attendance.isnull() | (log.attendance == "")) & native
+			).orderby(log.shift_actual_end, order=frappe.qb.desc).limit(1).run(as_dict=True)
+		)
+		cutoff = get_datetime(shift_doc.last_sync_of_checkin) if shift_doc.last_sync_of_checkin else None
+		if last_log and last_log[0].shift_actual_end:
+			candidate = get_datetime(last_log[0].shift_actual_end) + timedelta(minutes=1)
+			cutoff = max(cutoff, candidate) if cutoff else candidate
+		if not cutoff:
+			return
 
-	last_log = (
-		frappe.qb.from_(log).select(log.shift_actual_end).where(
-			(log.employee == employee) & (log.shift == shift)
-			& (log.attendance.isnull() | (log.attendance == "")) & native
-		).orderby(log.shift_actual_end, order=frappe.qb.desc).limit(1).run(as_dict=True)
-	)
-	if last_log and last_log[0].shift_actual_end:
-		last_sync = get_datetime(last_log[0].shift_actual_end) + timedelta(minutes=1)
-		frappe.db.set_value("Shift Type", shift, "last_sync_of_checkin", last_sync)
-		shift_doc.last_sync_of_checkin = last_sync
-
-	shift_doc.process_auto_attendance()
+		logs = shift_doc.get_employee_checkins(employee=employee, sync_cutoff=cutoff)
+		if logs:
+			shift_doc._process(logs)
+	finally:
+		frappe.set_user(previous_user)
 
 
 def get_checkout_cutoff(open_checkin) -> "datetime":

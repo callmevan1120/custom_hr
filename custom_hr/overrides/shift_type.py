@@ -5,11 +5,12 @@
 
 import frappe
 from frappe import _
-from frappe.utils import get_datetime, get_time, now_datetime
+from frappe.utils import get_datetime, get_time, getdate, now_datetime
 
 from hrms.hr.doctype.shift_type.shift_type import ShiftType as BaseShiftType
 from hrms.hr.doctype.shift_assignment.shift_assignment import get_employee_shift
 
+from custom_hr.services.business_trip import active_business_trip
 from custom_hr.services.outlet_scheduler import native_absence_is_managed
 
 PREFERRED_OVERTIME_TYPE = "Lembur"
@@ -84,17 +85,56 @@ class CustomShiftType(BaseShiftType):
 		status, hours, late_entry, early_exit, in_time, out_time = super().get_attendance(
 			logs, working_hours_threshold_for_absent, working_hours_threshold_for_half_day
 		)
-		if in_time and not out_time and logs[0].get("department_mode"):
+		first = logs[0]
+		work_day = first.get("shift_start") or first.get("time")
+		trip = next((row.get("perjalanan_dinas") for row in logs if row.get("perjalanan_dinas")), None) or active_business_trip(
+			first.get("employee"), getdate(work_day) if work_day else None
+		)
+		if trip:
+			late_entry = False
+			early_exit = False
+		if in_time and not out_time and first.get("department_mode"):
 			# Missing check-out: the day counts as Present with the shift's standard hours
-			return "Present", (logs[0].shift_end - logs[0].shift_start).total_seconds() / 3600, late_entry, False, in_time, None
+			return "Present", (first.shift_end - first.shift_start).total_seconds() / 3600, late_entry, False, in_time, None
 		return status, hours, late_entry, early_exit, in_time, out_time
 
 	def mark_absent_for_dates_with_no_attendance(self, employee):
 		frappe.db.get_value("Employee", employee, "name", for_update=True)
 		return super().mark_absent_for_dates_with_no_attendance(employee)
 
-	def get_employee_checkins(self):
-		return self._without_open_department_sessions(self._native_logs(super().get_employee_checkins()))
+	def get_employee_checkins(self, employee: str | None = None, *, sync_cutoff=None) -> list[dict]:
+		if employee or sync_cutoff:
+			filters = {
+				"skip_auto_attendance": 0,
+				"attendance": ("is", "not set"),
+				"time": (">=", self.process_attendance_after),
+				"shift_actual_end": ("<", sync_cutoff or self.last_sync_of_checkin),
+				"shift": self.name,
+				"offshift": 0,
+			}
+			if employee:
+				filters["employee"] = employee
+			logs = frappe.get_all(
+				"Employee Checkin",
+				fields=[
+					"name",
+					"employee",
+					"log_type",
+					"time",
+					"shift",
+					"shift_start",
+					"shift_end",
+					"shift_actual_start",
+					"shift_actual_end",
+					"device_id",
+					"overtime_type",
+				],
+				filters=filters,
+				order_by="employee,time",
+			)
+		else:
+			logs = super().get_employee_checkins()
+		return self._without_open_department_sessions(self._native_logs(logs))
 
 	def _process(self, logs):
 		return super()._process(self._native_logs(logs))

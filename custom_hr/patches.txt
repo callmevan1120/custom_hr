@@ -37,3 +37,4 @@ custom_hr.patches.add_grooming_settings_sidebar_link
 custom_hr.patches.add_grooming_kuku_gallery_sidebar_link
 custom_hr.patches.remove_legacy_salary_structure_template_fields
 custom_hr.patches.add_salary_component_excel_lock
+custom_hr.patches.add_business_trip_sidebar_links

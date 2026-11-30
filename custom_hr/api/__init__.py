@@ -225,8 +225,8 @@ def get_employee_checkin_gallery(
 			return {"rows": [], "has_more": False}
 		accessible = sorted({row_employee for row_employee, _day in matching_days})
 
-	start = cint(start) or 0
-	page_length = min(cint(page_length) or 20, 500)  # the gallery's largest page size
+	start = max(cint(start), 0)
+	page_length = min(max(cint(page_length) or 20, 1), 500)  # the gallery's largest page size
 
 	filters = {
 		"employee": ["in", accessible],
@@ -446,8 +446,8 @@ def get_attendance_summary_by_employee(
 			return {"rows": [], "has_more": False}
 		filters["name"] = ["in", sorted(matching)]
 
-	start = cint(start) or 0
-	page_length = min(cint(page_length) or 20, 500)  # the gallery's largest page size
+	start = max(cint(start), 0)
+	page_length = min(max(cint(page_length) or 20, 1), 500)  # the gallery's largest page size
 
 	employees = frappe.get_list(
 		"Employee",

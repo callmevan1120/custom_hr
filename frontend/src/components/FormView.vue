@@ -482,7 +482,7 @@ const attachedFiles = createResource({
 		dn: props.id,
 	},
 	transform(data) {
-		return data.map((file) => (file.uploaded = true))
+		return data.map((file) => ({ ...file, uploaded: true }))
 	},
 	onSuccess(data) {
 		fileAttachments.value = data
@@ -676,7 +676,11 @@ async function handleDocUpdate(action) {
 	if (documentResource.doc) {
 		let params = { ...formModel.value }
 
-		if (!validateMandatoryFields()) return
+		if (!validateMandatoryFields()) {
+			if (action === "submit") showSubmitDialog.value = false
+			else if (action === "cancel") showCancelDialog.value = false
+			return
+		}
 
 		if (action == "submit") {
 			params.docstatus = 1
