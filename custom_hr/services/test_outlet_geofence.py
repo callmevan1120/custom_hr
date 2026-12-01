@@ -312,8 +312,14 @@ class TestDepartmentGeofence(TestCase):
 			"latitude": -7, "longitude": 110,
 		})
 		self.department, self.link = "Finance", "Finance Location"
-		self.location = frappe._dict(name="Finance Location", latitude=-7.0, longitude=110.0, checkin_radius=100)
+		self.table_links = []
+		self.locations = {
+			"Finance Location": frappe._dict(name="Finance Location", latitude=-7.0, longitude=110.0, checkin_radius=100),
+			"Branch Location": frappe._dict(name="Branch Location", latitude=-6.2, longitude=106.8, checkin_radius=150),
+		}
+		self.location = self.locations["Finance Location"]
 		self.setting = self.mock("frappe.db.get_single_value", return_value=1)
+		self.table_reader = self.mock("frappe.get_all", side_effect=lambda *a, **k: list(self.table_links))
 		self.reader = self.mock("frappe.db.get_value", side_effect=self.read)
 
 	def read(self, dt, name, fields, **kwargs):
@@ -321,8 +327,10 @@ class TestDepartmentGeofence(TestCase):
 			return self.department
 		if dt == "Department":
 			return self.link
-		self.assertEqual((dt, name), ("Shift Location", "Finance Location"))
-		return self.location.copy() if self.location else None
+		if name == "Finance Location":
+			return self.location.copy() if self.location else None
+		row = self.locations.get(name)
+		return row.copy() if row else None
 
 	def test_inside_the_department_radius_is_accepted(self):
 		self.assertTrue(service.validate_department_geofence(self.doc))
@@ -368,3 +376,31 @@ class TestDepartmentGeofence(TestCase):
 			self.link = None
 			CustomEmployeeCheckin.validate_distance_from_shift_location(self.doc)
 			native.assert_called_once()
+
+	def test_multi_location_department_accepts_any_listed_location(self):
+		self.link = None
+		self.table_links = ["Finance Location", "Branch Location"]
+		self.doc.latitude, self.doc.longitude = -7.0, 110.0
+		self.assertTrue(service.validate_department_geofence(self.doc))
+		self.doc.latitude, self.doc.longitude = -6.2, 106.8
+		self.assertTrue(service.validate_department_geofence(self.doc))
+
+	def test_multi_location_department_rejects_outside_all_locations(self):
+		self.link = None
+		self.table_links = ["Finance Location", "Branch Location"]
+		self.doc.latitude, self.doc.longitude = -7.5, 112.0
+		with self.assertRaisesRegex(CheckinRadiusExceededError, r"Finance Location \(100 m\), Branch Location \(150 m\)"):
+			service.validate_department_geofence(self.doc)
+
+	def test_department_validate_rejects_duplicate_shift_locations(self):
+		from custom_hr.services.department_shift import validate_department
+
+		dept = frappe._dict(
+			shift_locations=[
+				frappe._dict(shift_location="Finance Location"),
+				frappe._dict(shift_location="Finance Location"),
+			],
+			auto_shifts=[],
+		)
+		with self.assertRaisesRegex(frappe.ValidationError, "lebih dari satu kali"):
+			validate_department(dept)

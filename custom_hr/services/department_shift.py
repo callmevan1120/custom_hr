@@ -34,8 +34,21 @@ def shift_mode_on(values) -> bool:
 	return any(cint(values.get(field)) for field in MODE_FIELDS)
 
 
+def validate_department_locations(doc) -> None:
+	"""Reject blank or duplicate Shift Locations in a Department's check-in location list."""
+	seen = set()
+	for row in doc.get("shift_locations") or []:
+		location = (row.get("shift_location") or "").strip()
+		if not location:
+			frappe.throw(_("Shift Location pada daftar lokasi check-in wajib diisi."))
+		if location in seen:
+			frappe.throw(_("Shift Location {0} dipilih lebih dari satu kali pada Department ini.").format(location))
+		seen.add(location)
+
+
 def validate_department(doc, method=None) -> None:
-	"""Department validate: check the shift table, and when enabled require an active shift and stamp the first activation."""
+	"""Department validate: check location list, shift table, and stamp first activation."""
+	validate_department_locations(doc)
 	rows = doc.get("auto_shifts") or []
 	validate_shift_rows(rows)
 	if all(cint(doc.get(field)) for field in MODE_FIELDS):

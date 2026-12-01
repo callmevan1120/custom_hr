@@ -136,8 +136,32 @@ def device_position(doc):
 	return flt(lat, doc.precision("latitude")), flt(lon, doc.precision("longitude"))
 
 
+def _department_locations(department):
+	if not department:
+		return []
+	rows = frappe.get_all(
+		"Department Shift Location",
+		filters={"parent": department, "parenttype": "Department", "parentfield": "shift_locations"},
+		pluck="shift_location",
+		order_by="idx",
+	)
+	links = list(dict.fromkeys(link for link in (rows or []) if link))
+	if not links:
+		legacy = frappe.db.get_value("Department", department, "shift_location")
+		if legacy:
+			links = [legacy]
+	locations = []
+	for link in links:
+		loc = frappe.db.get_value(
+			"Shift Location", link, ["name", "latitude", "longitude", "checkin_radius"], as_dict=True
+		)
+		if loc:
+			locations.append(loc)
+	return locations
+
+
 def validate_department_geofence(doc):
-	"""True when a non-outlet log was checked against its employee's Department Shift Location.
+	"""True when a non-outlet log was checked against its employee's Department Shift Location(s).
 
 	False (no link, no department, geolocation off) lets the native Shift Assignment check run.
 	"""
@@ -146,17 +170,30 @@ def validate_department_geofence(doc):
 	if doc.get("name") and not doc.is_new():
 		return True  # same as outlet logs: an existing log is not re-evaluated against today's master
 	department = frappe.db.get_value("Employee", doc.employee, "department")
-	link = department and frappe.db.get_value("Department", department, "shift_location")
-	location = link and frappe.db.get_value(
-		"Shift Location", link, ["name", "latitude", "longitude", "checkin_radius"], as_dict=True
-	)
-	if not location:
+	locations = _department_locations(department)
+	if not locations:
 		return False
 	lat, lon = device_position(doc)
 	if checkin_business_trip(doc):
 		require_gps(lat, lon)
 		doc.latitude, doc.longitude = lat, lon
 		return True
-	check_position(location, lat, lon, place=location.name)
-	doc.latitude, doc.longitude = lat, lon
-	return True
+	if len(locations) == 1:
+		check_position(locations[0], lat, lon, place=locations[0].name)
+		doc.latitude, doc.longitude = lat, lon
+		return True
+	for location in locations:
+		validate_configuration(location, place=location.name)
+	require_gps(lat, lon)
+	for location in locations:
+		try:
+			check_position(location, lat, lon, place=location.name)
+			doc.latitude, doc.longitude = lat, lon
+			return True
+		except CheckinRadiusExceededError:
+			continue
+	places = ", ".join(f"{loc.name} ({cint(loc.checkin_radius)} m)" for loc in locations)
+	frappe.throw(
+		_("Anda harus berada dalam radius salah satu lokasi departemen ({0}) untuk mencatat IN atau OUT.").format(places),
+		exc=CheckinRadiusExceededError,
+	)
