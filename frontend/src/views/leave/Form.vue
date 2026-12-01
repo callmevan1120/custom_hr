@@ -21,6 +21,9 @@ import { createResource } from "frappe-ui"
 import { ref, watch, inject, nextTick } from "vue"
 
 import FormView from "@/components/FormView.vue"
+import { settings } from "@/data/settings"
+
+const isLeaveBalanceVisible = () => Boolean(settings.data?.show_leave_balance_in_mobile_app)
 
 const dayjs = inject("$dayjs")
 const __ = inject("$translate")
@@ -76,6 +79,7 @@ const formFields = createResource({
 			// izin per jam: its times show only once an hourly leave type is picked (setHourly)
 			if (field.fieldname === "izin_per_jam") field.hidden = true
 			if (HOURLY_FIELDS.includes(field.fieldname)) field.hidden = true
+			if (field.fieldname === "leave_balance" && !isLeaveBalanceVisible()) field.hidden = true
 
 			return field
 		})
@@ -138,6 +142,11 @@ watch(
 
 watch(
 	() => [leaveApplication.value.leave_type, leaveApplication.value.from_date, leaveApplication.value.from_time, leaveApplication.value.to_time],
+	() => setHourly()
+)
+
+watch(
+	() => settings.data?.show_leave_balance_in_mobile_app,
 	() => setHourly()
 )
 
@@ -331,6 +340,7 @@ function setHourly() {
 			if (field.fieldname === "jam_izin") field.read_only = true
 		}
 		if (DAY_FIELDS.includes(field.fieldname)) field.hidden = hourly
+		if (field.fieldname === "leave_balance" && !isLeaveBalanceVisible()) field.hidden = true
 	})
 	if (!hourly) return
 	if (doc.from_date && doc.to_date !== doc.from_date) doc.to_date = doc.from_date

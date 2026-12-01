@@ -375,6 +375,7 @@ fixtures = [
 					"Leave Type-hanya_department",
 					"Employee Checkin-perjalanan_dinas",
 					"Attendance-perjalanan_dinas",
+					"HR Settings-show_leave_balance_in_mobile_app",
 				],
 			]
 		],

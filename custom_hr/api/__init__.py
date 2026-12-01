@@ -31,6 +31,7 @@ def get_hr_settings() -> dict:
 		require_face_checkin=settings.get("require_face_checkin"),
 		face_match_threshold=settings.get("face_match_threshold") or 0.5,
 		face_enroll_samples=settings.get("face_enroll_samples") or 3,
+		show_leave_balance_in_mobile_app=cint(settings.get("show_leave_balance_in_mobile_app")),
 	)
 
 
