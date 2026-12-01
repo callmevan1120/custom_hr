@@ -1,5 +1,6 @@
 import { createResource } from "frappe-ui"
 import { employeeResource } from "./employee"
+import { settings } from "./settings"
 
 import dayjs from "@/utils/dayjs"
 
@@ -32,7 +33,7 @@ export const myLeaves = createResource({
 		return transformLeaveData(data)
 	},
 	onSuccess() {
-		leaveBalance.reload()
+		if (settings.data?.show_leave_balance_in_mobile_app) leaveBalance.reload()
 	},
 })
 
@@ -53,7 +54,7 @@ export const teamLeaves = createResource({
 
 export const leaveBalance = createResource({
 	url: "hrms.api.get_leave_balance_map",
-	auto: true,
+	auto: false,
 	cache: "hrms:leave_balance",
 	transform: (data) => {
 		// Calculate balance percentage for each leave type

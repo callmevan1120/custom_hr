@@ -1462,13 +1462,26 @@
  {
   "doctype": "Custom Field",
   "dt": "Department",
+  "name": "Department-shift_locations",
+  "fieldname": "shift_locations",
+  "fieldtype": "Table",
+  "options": "Department Shift Location",
+  "label": "Shift Locations",
+  "insert_after": "checkin_location_section",
+  "description": "Check-in karyawan departemen ini (non-outlet) harus berada dalam radius salah satu lokasi di daftar ini. Kosong: tidak dicek, sama seperti sebelumnya.",
+  "module": "HRM"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Department",
   "name": "Department-shift_location",
   "fieldname": "shift_location",
   "fieldtype": "Link",
   "options": "Shift Location",
   "label": "Shift Location",
-  "insert_after": "checkin_location_section",
-  "description": "Check-in karyawan departemen ini (non-outlet) harus berada dalam radius lokasi ini. Kosong: tidak dicek, sama seperti sebelumnya.",
+  "hidden": 1,
+  "insert_after": "shift_locations",
+  "description": "Kolom lama (dipindahkan ke tabel Shift Locations).",
   "module": "HRM"
  },
  {
@@ -2478,5 +2491,17 @@
   "in_standard_filter": 1,
   "module": "HRM",
   "description": "Terisi otomatis jika karyawan sedang dalam Perjalanan Dinas yang disubmit."
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "HR Settings",
+  "name": "HR Settings-show_leave_balance_in_mobile_app",
+  "fieldname": "show_leave_balance_in_mobile_app",
+  "fieldtype": "Check",
+  "label": "Tampilkan Leave Balance di Aplikasi Karyawan",
+  "insert_after": "show_leaves_of_all_department_members_in_calendar",
+  "module": "HRM",
+  "default": "0",
+  "description": "Jika tidak dicentang, sisa cuti (Leave Balance) disembunyikan di aplikasi PWA karyawan (halaman Leaves & Holidays, form pengajuan cuti, dan ringkasan request). HR & Desk tetap dapat melihat saldo cuti."
  }
 ]

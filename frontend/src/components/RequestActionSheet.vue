@@ -242,6 +242,13 @@ const currency = computed(() => {
 
 const fieldsWithValues = computed(() => {
 	return props.fields.filter((field) => {
+		if (
+			props.modelValue.doctype === "Leave Application" &&
+			field.fieldname === "leave_balance" &&
+			!settings.data?.show_leave_balance_in_mobile_app
+		) {
+			return false
+		}
 		if (field.fieldtype === "Currency") {
 			field.value = formatCurrency(document.doc?.[field.fieldname], currency.value)
 		} else {

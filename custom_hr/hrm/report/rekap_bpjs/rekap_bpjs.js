@@ -1,0 +1,70 @@
+frappe.query_reports["Rekap BPJS"] = {
+	filters: [
+		{
+			fieldname: "from_date",
+			label: __("Dari Tanggal"),
+			fieldtype: "Date",
+			default: frappe.datetime.month_start(),
+			reqd: 1,
+		},
+		{
+			fieldname: "to_date",
+			label: __("Sampai Tanggal"),
+			fieldtype: "Date",
+			default: frappe.datetime.month_end(),
+			reqd: 1,
+		},
+		{
+			fieldname: "company",
+			label: __("Company"),
+			fieldtype: "Link",
+			options: "Company",
+		},
+		{
+			fieldname: "payroll_entry",
+			label: __("Payroll Entry"),
+			fieldtype: "Link",
+			options: "Payroll Entry",
+		},
+		{
+			fieldname: "include_draft",
+			label: __("Tampilkan Slip Draft"),
+			fieldtype: "Check",
+			default: 1,
+		},
+		{
+			fieldname: "hanya_peserta_bpjs",
+			label: __("Hanya Peserta BPJS"),
+			fieldtype: "Check",
+			default: 1,
+		},
+		{
+			fieldname: "rate_kesehatan",
+			label: __("BPJS Kesehatan (%)"),
+			fieldtype: "Float",
+			precision: 2,
+			default: 4.0,
+		},
+		{
+			fieldname: "rate_jht",
+			label: __("BPJS TK - JHT (%)"),
+			fieldtype: "Float",
+			precision: 2,
+			default: 3.7,
+		},
+		{
+			fieldname: "rate_jkk",
+			label: __("BPJS TK - JKK (%)"),
+			fieldtype: "Float",
+			precision: 2,
+			default: 0.89,
+		},
+		{
+			fieldname: "rate_jkm",
+			label: __("BPJS TK - JKM (%)"),
+			fieldtype: "Float",
+			precision: 2,
+			default: 0.3,
+		},
+	],
+};

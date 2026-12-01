@@ -44,3 +44,16 @@ const formField = await fs.readFile(new URL("../src/components/FormField.vue", i
 test("a Time field renders as a native time input (frappe-ui's Input has no time type)", () => {
 	assert.match(formField, /<input\s+v-else-if="props\.fieldtype === 'Time'"\s+type="time"/)
 })
+
+const leaveDashboard = await fs.readFile(new URL("../src/views/leave/Dashboard.vue", import.meta.url), "utf8")
+const requestActionSheet = await fs.readFile(new URL("../src/components/RequestActionSheet.vue", import.meta.url), "utf8")
+const leavesData = await fs.readFile(new URL("../src/data/leaves.js", import.meta.url), "utf8")
+
+test("mobile app leave balance views and fetches obey HR Settings show_leave_balance_in_mobile_app", () => {
+	assert.match(leaveDashboard, /<LeaveBalance v-if="showLeaveBalance" \/>/)
+	assert.match(leaveDashboard, /settings\.data\?\.show_leave_balance_in_mobile_app/)
+	assert.match(source, /field\.fieldname === "leave_balance" && !isLeaveBalanceVisible\(\)\) field\.hidden = true/)
+	assert.match(requestActionSheet, /field\.fieldname === "leave_balance" &&[\s\S]*!settings\.data\?\.show_leave_balance_in_mobile_app/)
+	assert.match(leavesData, /if \(settings\.data\?\.show_leave_balance_in_mobile_app\) leaveBalance\.reload\(\)/)
+	assert.match(leavesData, /url: "hrms\.api\.get_leave_balance_map",\s*auto: false/)
+})
