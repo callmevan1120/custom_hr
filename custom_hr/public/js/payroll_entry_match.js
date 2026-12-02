@@ -1,8 +1,25 @@
-// Cocokkan Gaji: compare HR's salary sheet with this entry's draft slips, and take the Excel value cell by cell.
+// Cocokkan Gaji: compare HR's salary sheet with draft slips of one Payroll Entry or all submitted entries of one period.
 // The file is read in the browser and sent with each request; it is never saved as a File.
 
 const MATCH_METHOD = "custom_hr.api.payroll_match";
 const MATCH_MONTHS = ["JANUARI", "FEBRUARI", "MARET", "APRIL", "MEI", "JUNI", "JULI", "AGUSTUS", "SEPTEMBER", "OKTOBER", "NOVEMBER", "DESEMBER"];
+const MATCH_PERIOD_MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+function match_payroll_periods() {
+	const today = frappe.datetime.str_to_obj(frappe.datetime.get_today());
+	const current = new Date(today.getFullYear(), today.getMonth() + (today.getDate() > 25 ? 1 : 0), 1);
+	return Array.from({ length: 13 }, (_, i) => {
+		const d = new Date(current.getFullYear(), current.getMonth() - i + 1, 1);
+		return { value: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`, label: `${MATCH_PERIOD_MONTHS[d.getMonth()]} ${d.getFullYear()}` };
+	});
+}
+
+function match_period_text(value) {
+	if (!value) return "";
+	const [year, mon] = value.split("-").map(Number);
+	const fmt = (d) => `${d.getDate()} ${MATCH_PERIOD_MONTHS[d.getMonth()].slice(0, 3)} ${d.getFullYear()}`;
+	return `${fmt(new Date(year, mon - 2, 26))} – ${fmt(new Date(year, mon - 1, 25))}`;
+}
 
 frappe.ui.form.on("Payroll Entry", {
 	refresh(frm) {
@@ -12,57 +29,97 @@ frappe.ui.form.on("Payroll Entry", {
 	},
 });
 
-function open_payroll_match(frm) {
+function open_payroll_match(frm = null) {
 	const esc = frappe.utils.escape_html;
-	const money = (value) => format_currency(value || 0, frm.doc.currency, 0);
+	const single_entry = Boolean(frm?.doc?.name);
+	const periods = single_entry ? [] : match_payroll_periods();
+	const currency = frm?.doc?.currency || frappe.boot.sysdefaults.currency;
+	const money = (value) => format_currency(value || 0, currency, 0);
 	let content = null;
 	let file_meta = null;
+	let sheet_names = [];
 	let result = null;
 	let custom_columns = null;
 	let show_mapping = false;
 
 	payroll_match_style();
-	const dialog = new frappe.ui.Dialog({
-		title: __("Cocokkan Gaji dengan Excel"),
-		size: "extra-large",
-		fields: [
-			{ fieldname: "file", fieldtype: "HTML" },
-			{ fieldname: "col", fieldtype: "Column Break" },
-			{
-				fieldname: "match_by",
-				fieldtype: "Select",
-				label: __("Cocokkan Berdasarkan"),
-				options: [
-					{ value: "nip", label: __("NIP") },
-					{ value: "name", label: __("Nama") },
-				],
-				default: "nip",
-				change: () => run_compare(),
-			},
-			{
-				fieldname: "mapping_mode",
-				fieldtype: "Select",
-				label: __("Sumber Kolom"),
-				options: [
-					{ value: "auto", label: __("Otomatis dari Header") },
-					{ value: "settings", label: __("Manual (Payroll Settings)") },
-				],
-				default: "auto",
-				change: () => {
-					custom_columns = null;
-					run_compare();
+	const fields = [
+		...(single_entry
+			? []
+			: [
+				{
+					fieldname: "month",
+					fieldtype: "Select",
+					label: __("Period"),
+					options: periods,
+					default: periods[1].value,
+					description: match_period_text(periods[1].value),
+					change: () => {
+						dialog.set_df_property("month", "description", match_period_text(get_month()));
+						if (!pick_default_sheet()) run_compare();
+					},
 				},
+			]),
+		{ fieldname: "file", fieldtype: "HTML" },
+		{ fieldname: "col", fieldtype: "Column Break" },
+		{
+			fieldname: "match_by",
+			fieldtype: "Select",
+			label: __("Cocokkan Berdasarkan"),
+			options: [
+				{ value: "nip", label: __("NIP") },
+				{ value: "name", label: __("Nama") },
+			],
+			default: "nip",
+			change: () => run_compare(),
+		},
+		{
+			fieldname: "mapping_mode",
+			fieldtype: "Select",
+			label: __("Sumber Kolom"),
+			options: [
+				{ value: "auto", label: __("Otomatis dari Header") },
+				{ value: "settings", label: __("Manual (Payroll Settings)") },
+			],
+			default: "auto",
+			change: () => {
+				custom_columns = null;
+				run_compare();
 			},
-			{ fieldname: "sheet", fieldtype: "Select", label: __("Sheet"), hidden: 1, change: () => { custom_columns = null; run_compare(); } },
-			{ fieldname: "sec", fieldtype: "Section Break" },
-			{ fieldname: "table", fieldtype: "HTML" },
-		],
+		},
+		{ fieldname: "sheet", fieldtype: "Select", label: __("Sheet"), hidden: 1, change: () => { custom_columns = null; run_compare(); } },
+		{ fieldname: "sec", fieldtype: "Section Break" },
+		{ fieldname: "table", fieldtype: "HTML" },
+	];
+
+	const dialog = new frappe.ui.Dialog({
+		title: single_entry ? __("Cocokkan Gaji dengan Excel") : __("Cocokkan Gaji dengan Excel (Semua Company)"),
+		size: "extra-large",
+		fields,
 		primary_action_label: __("Terapkan"),
 		primary_action: apply,
 	});
 	dialog.$wrapper.addClass("pm-dialog");
 	const $file_wrap = dialog.fields_dict.file.$wrapper;
 	const $table = dialog.fields_dict.table.$wrapper;
+	const get_month = () => dialog.get_value("month") || periods[1]?.value;
+
+	function target_month_index() {
+		if (single_entry && frm.doc.end_date) {
+			return frappe.datetime.str_to_obj(frm.doc.end_date).getMonth();
+		}
+		const m = get_month();
+		return m ? parseInt(m.split("-")[1], 10) - 1 : new Date().getMonth();
+	}
+
+	function pick_default_sheet() {
+		if (!sheet_names.length) return false;
+		const month = MATCH_MONTHS[target_month_index()] || "";
+		const picked_sheet = sheet_names.find((name) => name.toUpperCase().includes(month)) || sheet_names[0];
+		if (dialog.get_value("sheet") === picked_sheet) return false;
+		dialog.set_value("sheet", picked_sheet);
+		return true;
+	}
 
 	function render_file_box() {
 		const size_kb = file_meta ? `${Math.max(1, Math.round(file_meta.size / 1024))} KB` : "";
@@ -101,24 +158,25 @@ function open_payroll_match(frm) {
 		const reader = new FileReader();
 		reader.onload = () => {
 			content = reader.result.split(",")[1];
+			sheet_names = [];
 			dialog.set_value("sheet", "");
 			call("compare", { content }).then((message) => {
 				if (!message?.sheets) return;
-				// the sheet named after the entry's month is the usual pick, e.g. "OKTOBER 2026"
-				const month = MATCH_MONTHS[frappe.datetime.str_to_obj(frm.doc.end_date).getMonth()];
+				sheet_names = message.sheets;
 				const field = dialog.fields_dict.sheet;
-				field.df.options = message.sheets;
+				field.df.options = sheet_names;
 				field.df.hidden = 0;
 				field.refresh();
-				dialog.set_value("sheet", message.sheets.find((name) => name.toUpperCase().includes(month)) || message.sheets[0]);
+				pick_default_sheet();
 			});
 		};
 		reader.readAsDataURL(file);
 	}
 
 	function call(method, args) {
+		const scope = single_entry ? { payroll_entry: frm.doc.name } : { month: get_month() };
 		return frappe
-			.call({ method: `${MATCH_METHOD}.${method}`, args: { payroll_entry: frm.doc.name, ...args }, freeze: true })
+			.call({ method: `${MATCH_METHOD}.${method}`, args: { ...scope, ...args }, freeze: true })
 			.then((r) => r.message);
 	}
 
@@ -240,9 +298,24 @@ function open_payroll_match(frm) {
 		const keyLabel = result.match_by === "name" ? __("Nama") : __("NIP");
 		const diffCount = result.rows.length;
 		const matchedOk = Math.max(0, result.matched - diffCount);
+		const showCompany = Boolean(result.multi_company);
+		const companies = result.companies || [];
+
+		const queued_banner = result.queued_companies?.length
+			? `<div class="pm-banner pm-banner-warning" style="margin-bottom: 10px;">${frappe.utils.icon("warning", "sm")} <span>${__("Ada Payroll Entry yang masih diproses di background (Queued): {0}. Tunggu selesai agar semua slip ikut dicocokkan.", [esc(result.queued_companies.join(", "))])}</span></div>`
+			: "";
+
+		const company_filter =
+			showCompany && companies.length > 1
+				? `<select class="form-control input-xs pm-company-filter">
+					<option value="">${__("Semua Company ({0})", [companies.length])}</option>
+					${companies.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("")}
+				</select>`
+				: "";
 
 		const stats = `<div class="pm-toolbar">
 			<div class="pm-stats">
+				${showCompany ? `<div class="pm-stat"><span class="pm-stat-lbl">${__("Payroll Entry")}</span><b>${result.payroll_entries || 0}</b></div>` : ""}
 				<div class="pm-stat"><span class="pm-stat-lbl">${__("Slip Draft")}</span><b>${result.slips}</b></div>
 				<div class="pm-stat"><span class="pm-stat-lbl">${__("Cocok {0}", [keyLabel])}</span><b>${result.matched}</b></div>
 				<div class="pm-stat"><span class="pm-stat-lbl">${__("Sesuai Semua")}</span><b class="pm-txt-green">${matchedOk}</b></div>
@@ -251,7 +324,8 @@ function open_payroll_match(frm) {
 			${
 				diffCount
 					? `<div class="pm-tools">
-						<input type="search" class="form-control input-xs pm-search" placeholder="${__("Cari NIP atau nama...")}">
+						${company_filter}
+						<input type="search" class="form-control input-xs pm-search" placeholder="${showCompany ? __("Cari NIP, nama, atau company...") : __("Cari NIP atau nama...")}">
 						<span class="pm-picked-pill indicator-pill blue pm-hidden"></span>
 					</div>`
 					: ""
@@ -272,7 +346,7 @@ function open_payroll_match(frm) {
 
 		const body = result.rows
 			.map((row) => {
-				const search_key = `${row.nip || ""} ${row.employee_name || ""}`.toLowerCase();
+				const search_key = `${row.nip || ""} ${row.employee_name || ""} ${row.company || ""}`.toLowerCase();
 				const cells = differing
 					.map((column) => {
 						const cell = row.cells[column.key];
@@ -293,9 +367,10 @@ function open_payroll_match(frm) {
 						</td>`;
 					})
 					.join("");
-				return `<tr data-search="${esc(search_key)}">
+				return `<tr data-search="${esc(search_key)}" data-company="${esc(row.company || "")}">
 					<td class="pm-col-nip">${esc(row.nip || "-")}</td>
 					<td class="pm-col-name"><a href="/app/salary-slip/${encodeURIComponent(row.slip)}" target="_blank">${esc(row.employee_name)}</a></td>
+					${showCompany ? `<td class="pm-col-company" title="${esc(row.payroll_entry || "")}">${esc(row.company || "-")}</td>` : ""}
 					${cells}
 				</tr>`;
 			})
@@ -303,9 +378,9 @@ function open_payroll_match(frm) {
 
 		const main_view = result.rows.length
 			? `<div class="pm-table-wrap"><div class="pm-scroll"><table class="table table-bordered pm-table">
-				<thead><tr><th class="pm-col-nip">${__("NIP")}</th><th class="pm-col-name">${__("Nama")}</th>${head}</tr></thead>
+				<thead><tr><th class="pm-col-nip">${__("NIP")}</th><th class="pm-col-name">${__("Nama")}</th>${showCompany ? `<th class="pm-col-company">${__("Company")}</th>` : ""}${head}</tr></thead>
 				<tbody>${body}</tbody>
-				<tfoot><tr><td class="pm-col-nip"></td><td class="pm-col-name text-muted small">${__("Aksi Massal")}</td>${foot}</tr></tfoot>
+				<tfoot><tr><td class="pm-col-nip"></td><td class="pm-col-name text-muted small">${__("Aksi Massal")}</td>${showCompany ? `<td class="pm-col-company"></td>` : ""}${foot}</tr></tfoot>
 			</table></div></div>`
 			: result.matched
 				? `<div class="pm-banner pm-banner-success">${frappe.utils.icon("check", "sm")} <span>${__("Semua slip yang datanya ada di sheet sudah cocok.")}</span></div>`
@@ -318,16 +393,31 @@ function open_payroll_match(frm) {
 			render_exception_section(
 				__("Slip tanpa {0} di Excel", [keyLabel]),
 				"gray",
-				(result.not_in_excel || []).map((r) => `${r.employee_name} (${r.nip || __("NIP kosong")})`)
+				(result.not_in_excel || []).map((r) =>
+					showCompany && r.company
+						? `${r.employee_name} (${r.nip || __("NIP kosong")} · ${r.company})`
+						: `${r.employee_name} (${r.nip || __("NIP kosong")})`
+				)
 			),
 		].join("");
 
 		$table.html(`
 			${render_mapping_panel()}
+			${queued_banner}
 			${stats}
 			${main_view}
 			${exceptions ? `<div class="pm-exceptions">${exceptions}</div>` : ""}
 		`);
+
+		function filter_rows() {
+			const q = ($table.find(".pm-search").val() || "").trim().toLowerCase();
+			const comp = $table.find(".pm-company-filter").val() || "";
+			$table.find("tbody tr").each((_, tr) => {
+				const matches_q = !q || tr.dataset.search.includes(q);
+				const matches_c = !comp || tr.dataset.company === comp;
+				$(tr).toggle(matches_q && matches_c);
+			});
+		}
 
 		$table.find(".pm-toggle-map").on("click", () => { show_mapping = !show_mapping; render(); });
 		$table.find(".pm-reset-map").on("click", () => { custom_columns = null; show_mapping = false; run_compare(); });
@@ -350,12 +440,10 @@ function open_payroll_match(frm) {
 			show_mapping = false;
 			run_compare();
 		});
-		$table.find(".pm-search").on("input", (event) => {
-			const q = (event.currentTarget.value || "").trim().toLowerCase();
-			$table.find("tbody tr").each((_, tr) => $(tr).toggle(!q || tr.dataset.search.includes(q)));
-		});
+		$table.find(".pm-search").on("input", filter_rows);
+		$table.find(".pm-company-filter").on("change", filter_rows);
 		$table.find(".pm-all").on("click", (event) => {
-			$table.find(`td[data-col="${event.currentTarget.dataset.col}"] input[value=excel]`).prop("checked", true);
+			$table.find(`tbody tr:visible td[data-col="${event.currentTarget.dataset.col}"] input[value=excel]`).prop("checked", true);
 			sync();
 		});
 		$table.find("input[type=radio]").on("change", sync);
@@ -393,7 +481,11 @@ function open_payroll_match(frm) {
 		if (!changes.length) return;
 		frappe.confirm(__("Ambil nilai Excel untuk {0} sel? Tiap sel menjadi Additional Salary yang menimpa hasil rumus.", [changes.length]), () =>
 			call("apply", { changes }).then((message) => {
-				frappe.show_alert({ message: __("{0} sel diterapkan ke {1} slip", [message.applied, message.slips]), indicator: "green" });
+				const text =
+					message.entries > 1
+						? __("{0} sel diterapkan ke {1} slip ({2} Payroll Entry)", [message.applied, message.slips, message.entries])
+						: __("{0} sel diterapkan ke {1} slip", [message.applied, message.slips]);
+				frappe.show_alert({ message: text, indicator: "green" });
 				run_compare(); // the same file again: applied cells now match and drop out
 			})
 		);
@@ -459,8 +551,10 @@ function payroll_match_style() {
 		.pm-stat-lbl { color: var(--text-muted); }
 		.pm-txt-green { color: var(--green-600); }
 		.pm-txt-orange { color: var(--orange-600); }
-		.pm-tools { display: flex; align-items: center; gap: 8px; }
+		.pm-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+		.pm-company-filter { width: 200px; }
 		.pm-search { width: 220px; }
+		.pm-col-company { min-width: 160px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
 		.pm-table-wrap {
 			border: 1px solid var(--border-color); border-radius: var(--border-radius-md, 8px);
 			overflow: hidden; background: var(--card-bg);

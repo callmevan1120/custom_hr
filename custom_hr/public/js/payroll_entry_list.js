@@ -10,5 +10,8 @@ frappe.listview_settings["Payroll Entry"] = {
 		if (frappe.model.can_submit("Payroll Entry")) {
 			list_view.page.add_inner_button(__("Bulk Create Payroll Entry"), () => open_bulk_payroll("create", list_view));
 		}
+		if (frappe.model.can_write("Payroll Entry") && frappe.model.can_submit("Additional Salary")) {
+			list_view.page.add_inner_button(__("Cocokkan dengan Excel"), () => open_payroll_match());
+		}
 	},
 };

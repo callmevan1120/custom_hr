@@ -229,3 +229,80 @@ class TestPayrollMatch(unittest.TestCase):
 			overtime_components={"reguler": "Lembur Biasa", "holiday": "Lembur Biasa"},
 		)
 		self.assertEqual({tuple(g.components): g.key for g in merged}[("Lembur Biasa",)], "E+G")
+
+	def test_period_compare_matches_across_multiple_company_payroll_entries(self):
+		wb = Workbook()
+		ws = wb.active
+		ws.title = "OKTOBER 2026"
+		ws.append(["NIP", "NAMA", "GP", "UANG MAKAN"])
+		ws.append(["111", "Andi", 3000000, 440000])
+		ws.append(["222", "Budi", 3500000, 500000])
+		buf = io.BytesIO()
+		wb.save(buf)
+		content = base64.b64encode(buf.getvalue()).decode()
+
+		entries = [
+			frappe._dict(name="PE-PT-A", company="PT A", status="Submitted"),
+			frappe._dict(name="PE-PT-B", company="PT B", status="Queued"),
+		]
+		slips = [
+			frappe._dict(name="SS-A", employee="EMP-A", employee_name="Andi", company="PT A", payroll_entry="PE-PT-A", nip="111", amounts={"Gaji Pokok": 3000000, "Uang Makan": 400000}),
+			frappe._dict(name="SS-B", employee="EMP-B", employee_name="Budi", company="PT B", payroll_entry="PE-PT-B", nip="222", amounts={"Gaji Pokok": 3500000, "Uang Makan": 450000}),
+		]
+		with patch.object(svc, "_resolve_entries", return_value=(entries, ["PT B"])) as resolver, patch.object(svc, "_slips", return_value=slips):
+			res = svc.compare(content=content, sheet="OKTOBER 2026", match_by="nip", mapping_mode="auto", month="2026-10")
+		resolver.assert_called_once_with(payroll_entry=None, month="2026-10")
+		self.assertTrue(res.multi_company)
+		self.assertEqual(res.payroll_entries, 2)
+		self.assertEqual(res.companies, ["PT A", "PT B"])
+		self.assertEqual(res.queued_companies, ["PT B"])
+		self.assertEqual(res.matched, 2)
+		self.assertEqual(res.not_in_slips, [])
+		self.assertEqual([(r.slip, r.company, r.payroll_entry) for r in res.rows], [("SS-A", "PT A", "PE-PT-A"), ("SS-B", "PT B", "PE-PT-B")])
+
+	def test_period_apply_routes_additional_salary_to_each_slips_own_payroll_entry(self):
+		entries = [frappe._dict(name="PE-PT-A"), frappe._dict(name="PE-PT-B")]
+		slip_rows = [
+			frappe._dict(name="SS-A", employee="EMP-A", company="PT A", end_date="2026-10-25", payroll_entry="PE-PT-A"),
+			frappe._dict(name="SS-B", employee="EMP-B", company="PT B", end_date="2026-10-25", payroll_entry="PE-PT-B"),
+		]
+		created_add_sal = []
+		slip_docs = {
+			"SS-A": frappe._dict(name="SS-A", earnings=[], deductions=[], set=lambda *a: None, save=lambda: None),
+			"SS-B": frappe._dict(name="SS-B", earnings=[], deductions=[], set=lambda *a: None, save=lambda: None),
+		}
+
+		class FakeDoc:
+			def __init__(self, payload):
+				self.payload = payload
+
+			def submit(self):
+				created_add_sal.append(self.payload)
+
+		def fake_get_all(doctype, filters=None, **kwargs):
+			if doctype == "Salary Slip":
+				return slip_rows
+			if doctype == "Additional Salary":
+				return []
+			return []
+
+		with (
+			patch.object(svc, "_resolve_entries", return_value=(entries, [])),
+			patch.object(svc, "_locked_components", return_value=set()),
+			patch.object(svc.frappe, "get_cached_doc", return_value=frappe._dict(match_columns=[])),
+			patch.object(svc.frappe, "get_all", side_effect=fake_get_all),
+			patch.object(svc.frappe.db, "exists", return_value=True),
+			patch.object(svc.frappe, "get_doc", side_effect=lambda *a: FakeDoc(a[0]) if isinstance(a[0], dict) else slip_docs[a[1]]),
+		):
+			out = svc.apply(
+				changes=[
+					{"slip": "SS-A", "column": "D", "component": "Uang Makan", "amount": 440000},
+					{"slip": "SS-B", "column": "D", "component": "Uang Makan", "amount": 500000},
+				],
+				month="2026-10",
+			)
+		self.assertEqual(out, {"applied": 2, "slips": 2, "entries": 2})
+		self.assertEqual(
+			[(d["employee"], d["company"], d["ref_docname"], d["amount"]) for d in created_add_sal],
+			[("EMP-A", "PT A", "PE-PT-A", 440000.0), ("EMP-B", "PT B", "PE-PT-B", 500000.0)],
+		)
