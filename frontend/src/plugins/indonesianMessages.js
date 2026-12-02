@@ -37,6 +37,8 @@ export const indonesianMessages = {
 	"New Password": "Kata Sandi Baru",
 	"Confirm New Password": "Konfirmasi Kata Sandi Baru",
 	"Update Password": "Perbarui Kata Sandi",
+	"Show password": "Lihat kata sandi",
+	"Hide password": "Sembunyikan kata sandi",
 	"Send Reset Link": "Kirim Tautan Atur Ulang",
 	"Back to Login": "Kembali ke Halaman Masuk",
 	"Go to Login": "Ke Halaman Masuk",

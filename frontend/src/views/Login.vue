@@ -48,9 +48,8 @@
 							type="text"
 							autocomplete="username"
 						/>
-						<Input
+						<PasswordInput
 							:label="__('Password')"
-							type="password"
 							placeholder="••••••"
 							v-model="password"
 							autocomplete="current-password"
@@ -129,6 +128,7 @@ import { inject, reactive, ref } from "vue"
 import { Input, Button, ErrorMessage, Dialog, createResource } from "frappe-ui"
 
 import FrappeHRLogo from "@/components/icons/FrappeHRLogo.vue"
+import PasswordInput from "@/components/PasswordInput.vue"
 
 const email = ref(null)
 const password = ref(null)
