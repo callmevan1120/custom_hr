@@ -11,5 +11,8 @@ frappe.listview_settings["Salary Slip"] = {
 		if (frappe.model.can_submit("Payroll Entry")) {
 			list_view.page.add_inner_button(__("Bulk Submit Salary Slip"), () => open_bulk_payroll("submit", list_view));
 		}
+		if (frappe.model.can_write("Payroll Entry") && frappe.model.can_submit("Additional Salary")) {
+			list_view.page.add_inner_button(__("Cocokkan dengan Excel"), () => open_payroll_match());
+		}
 	},
 };

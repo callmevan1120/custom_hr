@@ -20,6 +20,8 @@ from frappe.utils import flt
 from openpyxl import load_workbook
 from openpyxl.utils import column_index_from_string, get_column_letter
 
+from custom_hr.api.payroll_input import period_bounds
+
 TOLERANCE = 1  # rupiah: the sheet rounds some amounts
 HEADER_ROWS = 20  # the key header is searched in this many top rows
 COLUMNS = re.compile(r"^[A-Z]{1,3}(\+[A-Z]{1,3})*$")
@@ -423,14 +425,30 @@ def compare_rows(sheet: dict, slips: list, groups: list, match_by: str = "nip") 
 			if abs(system - excel[group.key]) > TOLERANCE:
 				cells[group.key] = {"system": system, "excel": excel[group.key]}
 		if cells:
-			rows.append(frappe._dict(slip=slip.name, employee=slip.employee, employee_name=slip.employee_name, nip=slip.nip, cells=cells))
+			rows.append(
+				frappe._dict(
+					slip=slip.name,
+					employee=slip.employee,
+					employee_name=slip.employee_name,
+					company=slip.get("company"),
+					payroll_entry=slip.get("payroll_entry"),
+					nip=slip.nip,
+					cells=cells,
+				)
+			)
 	return frappe._dict(
 		rows=rows,
 		matched=matched,
 		duplicate_slips=duplicate_slips,
 		not_in_slips=sorted(key for key in sheet if key not in matched_keys),
 		not_in_excel=[
-			frappe._dict(employee=s.employee, employee_name=s.employee_name, nip=s.nip)
+			frappe._dict(
+				employee=s.employee,
+				employee_name=s.employee_name,
+				company=s.get("company"),
+				payroll_entry=s.get("payroll_entry"),
+				nip=s.nip,
+			)
 			for s, key in zip(slips, slip_keys)
 			if key not in matched_keys and key not in ambiguous
 		],
@@ -445,6 +463,33 @@ def _entry(name: str):
 	if entry.docstatus != 1:
 		frappe.throw(_("Payroll Entry belum disubmit, slip gajinya belum dibuat."))
 	return entry
+
+
+def _require_period_match_permission() -> None:
+	if not frappe.has_permission("Additional Salary", "submit") or not frappe.has_permission("Payroll Entry", "write"):
+		frappe.throw(_("Not permitted"), frappe.PermissionError)
+
+
+def _resolve_entries(payroll_entry: str | None = None, month: str | None = None) -> tuple[list, list[str]]:
+	"""Return ([entries], queued_companies) for either one Payroll Entry or all submitted entries of one period."""
+	if payroll_entry:
+		return [_entry(payroll_entry)], []
+	if not month:
+		frappe.throw(_("Pilih Payroll Entry atau Periode terlebih dahulu."))
+	_require_period_match_permission()
+	start, end = period_bounds(month)
+	entry_rows = frappe.get_all(
+		"Payroll Entry",
+		filters={"docstatus": 1, "start_date": start, "end_date": end},
+		fields=["name", "company", "status"],
+		order_by="company asc, creation asc",
+	)
+	if not entry_rows:
+		frappe.throw(_("Belum ada Payroll Entry yang disubmit untuk periode {0}.").format(month))
+	for row in entry_rows:
+		frappe.has_permission("Payroll Entry", "write", row.name, throw=True)
+	queued_companies = [row.company for row in entry_rows if row.status == "Queued"]
+	return entry_rows, queued_companies
 
 
 def _locked_components() -> set[str]:
@@ -462,14 +507,18 @@ def _groups() -> list:
 
 
 def _slips(entry) -> list:
+	entries = entry if isinstance(entry, (list, tuple)) else [entry]
+	entry_names = [e.name for e in entries if e and e.get("name")]
+	if not entry_names:
+		return []
 	slips = frappe.db.sql(
 		"""
-		SELECT ss.name, ss.employee, ss.employee_name, emp.employee_number AS nip
+		SELECT ss.name, ss.employee, ss.employee_name, ss.company, ss.payroll_entry, emp.employee_number AS nip
 		FROM `tabSalary Slip` ss JOIN `tabEmployee` emp ON emp.name = ss.employee
-		WHERE ss.payroll_entry = %s AND ss.docstatus = 0
-		ORDER BY ss.employee_name
+		WHERE ss.payroll_entry IN %s AND ss.docstatus = 0
+		ORDER BY ss.company, ss.employee_name
 		""",
-		entry.name,
+		(entry_names,),
 		as_dict=True,
 	)
 	amounts = {}
@@ -495,15 +544,21 @@ def _parse_json_arg(value):
 
 @frappe.whitelist(methods=["POST"])
 def compare(
-	payroll_entry: str,
-	content: str,
+	payroll_entry: str | None = None,
+	content: str = "",
 	sheet: str | None = None,
 	match_by: str = "nip",
 	mapping_mode: str = "auto",
 	custom_columns: str | list | None = None,
+	month: str | None = None,
 ) -> dict:
 	"""content is the .xlsx as base64. Without a sheet name it returns the sheet names to pick from."""
-	entry = _entry(payroll_entry)
+	if not sheet:
+		if payroll_entry:
+			_entry(payroll_entry)
+		else:
+			_require_period_match_permission()
+
 	mode, _normalize = _resolve_match_by(match_by)
 	try:
 		book = load_workbook(io.BytesIO(base64.b64decode(content)), read_only=True, data_only=True)
@@ -518,7 +573,8 @@ def compare(
 	finally:
 		book.close()
 
-	slips = _slips(entry)
+	entries, queued_companies = _resolve_entries(payroll_entry=payroll_entry, month=month)
+	slips = _slips(entries[0] if payroll_entry else entries)
 	locked = _locked_components()
 	header_options = []
 	try:
@@ -569,6 +625,10 @@ def compare(
 		for g in groups
 	]
 	result.slips = len(slips)
+	result.multi_company = not bool(payroll_entry)
+	result.payroll_entries = len(entries)
+	result.companies = sorted({s.get("company") for s in slips if s.get("company")})
+	result.queued_companies = queued_companies
 	result.all_components = sorted(
 		set(frappe.get_all("Salary Component", filters={"disabled": 0}, pluck="name")) - locked
 	)
@@ -576,30 +636,39 @@ def compare(
 
 
 @frappe.whitelist(methods=["POST"])
-def apply(payroll_entry: str, changes: str | list) -> dict:
+def apply(payroll_entry: str | None = None, changes: str | list | None = None, month: str | None = None) -> dict:
 	"""Each change is {slip, column, amount, component?}: the Excel amount compare returned for that cell.
 
 	All or nothing, so a refused cell leaves every slip as it was.
 	"""
-	entry = _entry(payroll_entry)
+	entries, _ = _resolve_entries(payroll_entry=payroll_entry, month=month)
+	entry_names = [e.name for e in entries]
 	changes = _parse_json_arg(changes) or []
 	locked = _locked_components()
 	settings_rows = frappe.get_cached_doc("Payroll Settings").match_columns or []
 	editable = {g.key: g.components[0] for g in column_groups(settings_rows, locked) if g.editable} if settings_rows else {}
-	slips = {s.name: s for s in frappe.get_all("Salary Slip", filters={"payroll_entry": entry.name, "docstatus": 0}, fields=["name", "employee", "company", "end_date"])}
-	touched, cancelled = set(), set()
+	slips = {
+		s.name: s
+		for s in frappe.get_all(
+			"Salary Slip",
+			filters={"payroll_entry": ["in", entry_names], "docstatus": 0},
+			fields=["name", "employee", "company", "end_date", "payroll_entry"],
+		)
+	}
+	touched, touched_entries, cancelled = set(), set(), set()
 	for change in changes:
 		slip = slips.get(change["slip"])
 		component = change.get("component") or editable.get(change["column"])
 		amount = flt(change.get("amount"))
 		if not slip:
-			frappe.throw(_("Slip {0} bukan slip draft Payroll Entry ini.").format(change["slip"]))
+			frappe.throw(_("Slip {0} bukan slip draft pada cakupan Payroll Entry yang dipilih.").format(change["slip"]))
 		if not component or not frappe.db.exists("Salary Component", component) or component in locked:
 			frappe.throw(_("Kolom {0} tidak bisa diambil dari Excel.").format(change.get("column") or component))
 		if amount < 0:
 			frappe.throw(_("Nilai Excel {0} untuk {1} minus.").format(component, slip.employee))
+		ref_entry = slip.get("payroll_entry") or (entry_names[0] if len(entry_names) == 1 else None)
 		# an earlier Pakai Excel of this entry is replaced, not stacked: native refuses two overwrites
-		for name in frappe.get_all("Additional Salary", filters={"docstatus": 1, "employee": slip.employee, "salary_component": component, "ref_doctype": "Payroll Entry", "ref_docname": entry.name}, pluck="name"):
+		for name in frappe.get_all("Additional Salary", filters={"docstatus": 1, "employee": slip.employee, "salary_component": component, "ref_doctype": "Payroll Entry", "ref_docname": ref_entry}, pluck="name"):
 			frappe.get_doc("Additional Salary", name).cancel()
 			cancelled.add(name)
 		frappe.get_doc(
@@ -612,13 +681,15 @@ def apply(payroll_entry: str, changes: str | list) -> dict:
 				"payroll_date": slip.end_date,
 				"overwrite_salary_structure_amount": 1,
 				"ref_doctype": "Payroll Entry",
-				"ref_docname": entry.name,
+				"ref_docname": ref_entry,
 			}
 		).submit()
 		touched.add(slip.name)
+		if ref_entry:
+			touched_entries.add(ref_entry)
 	for name in touched:
 		slip = frappe.get_doc("Salary Slip", name)
 		for table in ("earnings", "deductions"):  # a row still linked to a cancelled one blocks the save
 			slip.set(table, [row for row in slip.get(table) if row.additional_salary not in cancelled])
 		slip.save()  # validate recalculates the components with the new Additional Salary
-	return {"applied": len(changes), "slips": len(touched)}
+	return {"applied": len(changes), "slips": len(touched), "entries": len(touched_entries)}
