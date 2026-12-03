@@ -28,9 +28,9 @@ export function loadFaceModels() {
 	return modelsPromise
 }
 
-// lightweight options for the live "face present" indicator
+// balanced resolution for live "face present" indicator so faces enrolled at 320/416px still trigger cleanly
 export const detectorOptions = () =>
-	new faceapi.TinyFaceDetectorOptions({ inputSize: 160, scoreThreshold: 0.5 })
+	new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.4 })
 
 // higher resolution options for enrollment/verification captures: better landmarks
 // mean better face alignment and a more discriminative face descriptor on the server
@@ -41,13 +41,24 @@ export const captureDetectorOptions = () =>
 // webgl then never answers (detection hangs), so carry on with the cpu backend.
 export async function ensureLiveBackend() {
 	if (faceapi.tf.getBackend() === "webgl" && faceapi.tf.backend().gpgpu?.gl?.isContextLost?.()) {
-		await faceapi.tf.setBackend("cpu")
-		await faceapi.tf.ready()
+		await fallbackToCpuBackend()
+	}
+}
+
+export async function fallbackToCpuBackend() {
+	if (faceapi.tf.getBackend() === "webgl") {
+		try {
+			await faceapi.tf.setBackend("cpu")
+			await faceapi.tf.ready()
+		} catch (error) {
+			// keep running if cpu backend switch fails
+		}
 	}
 }
 
 // generous for slow phones (first run compiles the GPU programs); only stops an endless spinner
 export const DETECTION_TIMEOUT_MS = 30000
+export const LIVE_DETECTION_TIMEOUT_MS = 5000
 
 export function withTimeout(promise, ms = DETECTION_TIMEOUT_MS) {
 	let timer

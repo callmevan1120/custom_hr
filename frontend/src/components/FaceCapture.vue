@@ -100,10 +100,12 @@ import { Button } from "frappe-ui"
 import { detectSingleFace } from "@vladmandic/face-api"
 
 import {
+	LIVE_DETECTION_TIMEOUT_MS,
 	detectFace,
 	detectorOptions,
 	ensureLiveBackend,
 	faceImage,
+	fallbackToCpuBackend,
 	loadFaceModels,
 	mirroredPhoto,
 	snapshotCanvas,
@@ -285,13 +287,19 @@ function startDetectionLoop() {
 	let detecting = false
 	detectionTimer = setInterval(async () => {
 		if (detecting || !videoEl.value || !cameraActive.value || capturing.value) return
+		if (videoEl.value.videoWidth === 0 || videoEl.value.readyState === 0) return
 		let detection = null
+		let frame = videoEl.value
 		detecting = true
 		try {
 			await ensureLiveBackend()
-			detection = await withTimeout(detectSingleFace(videoEl.value, detectorOptions()))
+			if (videoEl.value.videoWidth > 0) {
+				frame = snapshotCanvas(videoEl.value, 320)
+			}
+			detection = await withTimeout(detectSingleFace(frame, detectorOptions()), LIVE_DETECTION_TIMEOUT_MS)
 			faceDetected.value = Boolean(detection)
 		} catch (error) {
+			await fallbackToCpuBackend?.()
 			faceDetected.value = false
 			steadyTicks = 0
 			return
@@ -299,7 +307,7 @@ function startDetectionLoop() {
 			detecting = false
 		}
 		try {
-			drawBox(detection)
+			drawBox(detection, frame?.width || videoEl.value.videoWidth, frame?.height || videoEl.value.videoHeight)
 		} catch (error) {
 			// never let an overlay drawing error disable the capture button
 		}
@@ -324,13 +332,16 @@ function startDetectionLoop() {
 	}, 500)
 }
 
-function drawBox(detection) {
+function drawBox(detection, sourceWidth, sourceHeight) {
 	const canvas = overlayEl.value
 	const video = videoEl.value
-	if (!canvas || !video || !video.videoWidth) return
+	const srcWidth = sourceWidth || video?.videoWidth
+	const srcHeight = sourceHeight || video?.videoHeight
+	if (!canvas || !video || !srcWidth || !srcHeight) return
 
 	const displayWidth = video.clientWidth
 	const displayHeight = video.clientHeight
+	if (!displayWidth || !displayHeight) return
 	canvas.width = displayWidth
 	canvas.height = displayHeight
 
@@ -342,11 +353,18 @@ function drawBox(detection) {
 	// pipeline nests it under `.detection`; support both shapes
 	const box = detection.detection?.box || detection.box
 	if (!box) return
-	const scaleX = displayWidth / video.videoWidth
-	const scaleY = displayHeight / video.videoHeight
+	// match video's `object-cover` scaling so the green box lines up on all aspect ratios
+	const scale = Math.max(displayWidth / srcWidth, displayHeight / srcHeight)
+	const offsetX = (displayWidth - srcWidth * scale) / 2
+	const offsetY = (displayHeight - srcHeight * scale) / 2
 	context.strokeStyle = "#22c55e"
 	context.lineWidth = 3
-	context.strokeRect(box.x * scaleX, box.y * scaleY, box.width * scaleX, box.height * scaleY)
+	context.strokeRect(
+		box.x * scale + offsetX,
+		box.y * scale + offsetY,
+		box.width * scale,
+		box.height * scale
+	)
 }
 
 async function captureSample() {

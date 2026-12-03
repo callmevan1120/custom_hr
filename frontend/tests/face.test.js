@@ -18,7 +18,7 @@ function load(contextLost) {
 	const calls = []
 	let backend = "webgl"
 	const faceapi = {
-		TinyFaceDetectorOptions: class {},
+		TinyFaceDetectorOptions: class { constructor(opts) { Object.assign(this, opts) } },
 		tf: {
 			getBackend: () => backend,
 			backend: () => ({ gpgpu: { gl: { isContextLost: () => contextLost } } }),
@@ -80,4 +80,14 @@ test("mirroredPhoto flips the kept photo around its width and leaves the source 
 	assert.equal(face.mirroredPhoto(source), "image/jpeg")
 	assert.deepEqual(calls, ["translate:640:0", "scale:-1:1", "draw:frame"])
 	assert.equal(source.width, 640)
+})
+
+test("detectorOptions uses 224px inputSize and fallbackToCpuBackend moves hung webgl to cpu", async () => {
+	const { face, calls } = load(false)
+	const opts = face.detectorOptions()
+	assert.equal(opts.inputSize, 224)
+	assert.equal(opts.scoreThreshold, 0.4)
+	assert.equal(face.LIVE_DETECTION_TIMEOUT_MS, 5000)
+	await face.fallbackToCpuBackend()
+	assert.deepEqual(calls, ["setBackend:cpu"])
 })
