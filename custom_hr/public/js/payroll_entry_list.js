@@ -13,5 +13,8 @@ frappe.listview_settings["Payroll Entry"] = {
 		if (frappe.model.can_write("Payroll Entry") && frappe.model.can_submit("Additional Salary")) {
 			list_view.page.add_inner_button(__("Cocokkan dengan Excel"), () => open_payroll_match());
 		}
+		if (frappe.model.can_create("Journal Entry") && frappe.model.can_read("Payroll Entry")) {
+			list_view.page.add_inner_button(__("Buat Jurnal Intercompany"), () => open_payroll_intercompany(null, list_view));
+		}
 	},
 };

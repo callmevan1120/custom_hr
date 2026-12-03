@@ -233,6 +233,27 @@ class CustomPayrollEntry(PayrollEntry):
 		self.update_employees_with_withheld_salaries()
 		return self.get_employees_with_unmarked_attendance()
 
+	@frappe.whitelist()
+	def has_bank_entries(self):
+		res = super().has_bank_entries()
+		if not res.get("has_bank_entries") and self.name:
+			has_ic = frappe.db.sql(
+				"""
+				SELECT 1
+				FROM `tabJournal Entry Account` jea
+				JOIN `tabJournal Entry` je ON je.name = jea.parent
+				WHERE jea.reference_type = 'Payroll Entry'
+					AND jea.reference_name = %s
+					AND je.voucher_type = 'Inter Company Journal Entry'
+					AND je.docstatus < 2
+				LIMIT 1
+				""",
+				(self.name,),
+			)
+			if has_ic:
+				res["has_bank_entries"] = True
+		return res
+
 
 @frappe.whitelist()
 @frappe.validate_and_sanitize_search_inputs
