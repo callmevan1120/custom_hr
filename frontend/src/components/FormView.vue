@@ -127,6 +127,7 @@
 							<FileUploaderView
 								v-else-if="showAttachmentView && index === 0"
 								v-model="fileAttachments"
+								:required="props.requireAttachment"
 								@handleFileSelect="handleFileSelect"
 								@handleFileDelete="handleFileDelete"
 							/>
@@ -166,6 +167,7 @@
 					<FileUploaderView
 						v-else-if="showAttachmentView"
 						v-model="fileAttachments"
+						:required="props.requireAttachment"
 						@handleFileSelect="handleFileSelect"
 						@handleFileDelete="handleFileDelete"
 					/>
@@ -372,6 +374,11 @@ const props = defineProps({
 		required: false,
 	},
 	showAttachmentView: {
+		type: Boolean,
+		required: false,
+		default: false,
+	},
+	requireAttachment: {
 		type: Boolean,
 		required: false,
 		default: false,
@@ -655,11 +662,16 @@ function handleDocInsert() {
 
 function validateMandatoryFields() {
 	const errorFields = props.fields
-		.filter(
-			(field) =>
-				field.reqd && !field.hidden && !formModel.value[field.fieldname]
-		)
-		.map((field) => field.label)
+		.filter((field) => {
+			if (!field.reqd || field.hidden) return false
+			const val = formModel.value[field.fieldname]
+			return typeof val === "string" ? !val.trim() : !val
+		})
+		.map((field) => __(field.label))
+
+	if (props.requireAttachment && !fileAttachments.value.length) {
+		errorFields.push(__("Attachments"))
+	}
 
 	if (errorFields.length) {
 		formErrorMessage.value = `${errorFields.join(", ")} ${
@@ -712,6 +724,7 @@ function submitOrCancelForm() {
 
 	if (formModel.value.docstatus === 0) {
 		emit("validateForm")
+		if (!validateMandatoryFields()) return
 		showSubmitDialog.value = true
 	} else if (formModel.value.docstatus === 1) {
 		showCancelDialog.value = true

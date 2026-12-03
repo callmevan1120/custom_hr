@@ -232,6 +232,7 @@ fixtures = [
 					"Salary Slip-main-default_print_format",
 					"Bulk Salary Structure Assignment-company-fetch_from",
 					"Bulk Salary Structure Assignment-company-read_only",
+					"Leave Application-description-reqd",
 				],
 			]
 		],
