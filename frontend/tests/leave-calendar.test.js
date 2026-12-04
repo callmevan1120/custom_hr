@@ -402,3 +402,63 @@ test("day dialog renders formatted submission time when creation is present", as
 	assert.match(ui.html(), /<span class="text-muted ac-submitted">Submitted: 30-11-2026 14:22<\/span>/)
 	assert.equal((ui.html().match(/ac-submitted/g) || []).length, 1)
 })
+
+test("day dialog groups mixed statuses in order with tabs and filters by selected status", async () => {
+	const ui = calendar()
+	ui.instance.request = async () => ({ items: [
+		{ ...item(), name: "LEAVE-APPROVED", status: "Approved", calendar_status: "approved_leave", actions: [] },
+		{ ...item(), name: "LEAVE-REJECTED", status: "Rejected", calendar_status: "rejected", actions: [] },
+		{ ...item(), name: "LEAVE-PENDING", status: "Menunggu HRD", calendar_status: "leave_request" },
+	] })
+	await ui.instance.load_day(ui.dialog)
+
+	// All tab shows status filter tabs and separates Pending -> Approved -> Rejected in order
+	assert.match(ui.html(), /class="ac-status-tabs"/)
+	assert.ok(ui.html().indexOf("LEAVE-PENDING") < ui.html().indexOf("LEAVE-APPROVED"))
+	assert.ok(ui.html().indexOf("LEAVE-APPROVED") < ui.html().indexOf("LEAVE-REJECTED"))
+	assert.equal((ui.html().match(/class="ac-group-row"/g) || []).length, 3)
+	// Original index in approval_items is preserved for button handlers
+	assert.match(ui.html(), /class="btn btn-link ac-open" data-index="2">LEAVE-PENDING</)
+
+	// Selecting the Approved status tab shows only Approved rows without group divider rows
+	ui.dialog.approval_status = "approved_leave"
+	ui.instance.render_day(ui.dialog)
+	assert.ok(ui.html().includes("LEAVE-APPROVED"))
+	assert.ok(!ui.html().includes("LEAVE-PENDING"))
+	assert.ok(!ui.html().includes("LEAVE-REJECTED"))
+	assert.equal((ui.html().match(/class="ac-group-row"/g) || []).length, 0)
+
+	// If the chosen status becomes empty after reload, fall back to All so updated rows stay visible
+	ui.dialog.approval_status = "cancelled"
+	ui.instance.render_day(ui.dialog)
+	assert.equal(ui.dialog.approval_status, null)
+	assert.ok(ui.html().includes("LEAVE-PENDING"))
+})
+
+test("refreshing the day dialog after an action preserves table scroll position without flashing loading text", async () => {
+	const ui = calendar()
+	let scroller = null
+	const textCalls = []
+	const wrapper = ui.dialog.fields_dict.body.$wrapper
+	const origHtml = wrapper.html
+	const origText = wrapper.text
+	wrapper.html = value => {
+		origHtml(value)
+		scroller = value.includes("ac-table-scroll") ? { scrollTop: 0 } : null
+	}
+	wrapper.text = value => {
+		textCalls.push(value)
+		origText(value)
+	}
+	wrapper.find = selector => (selector === ".ac-table-scroll" ? (scroller ? [scroller] : []) : { prop() {} })
+
+	ui.instance.request = async () => ({ items: [item(), { ...item(), name: "LEAVE-2" }] })
+	await ui.instance.load_day(ui.dialog)
+	assert.deepEqual(textCalls, ["Loading requests..."])
+
+	// User scrolls down, then approves/rejects triggering a reload
+	scroller.scrollTop = 420
+	await ui.instance.load_day(ui.dialog)
+	assert.deepEqual(textCalls, ["Loading requests..."])  // no blank loading flash on refresh
+	assert.equal(scroller.scrollTop, 420)
+})
