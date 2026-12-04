@@ -251,6 +251,7 @@ fixtures = [
 					"Leave Type-auto_allocate_every",
 					"Leave Type-auto_allocate_leaves",
 					"Leave Type-auto_allocate_for",
+					"Leave Type-auto_allocate_based_on",
 					"Leave Type-auto_allocate_start_day",
 					"Employee Checkin-face_verification_section",
 					"Employee Checkin-face_verified",
