@@ -19,7 +19,7 @@ frappe.query_reports["Rekap Gaji per Departemen"] = {
 			label: __("Company"),
 			fieldtype: "Link",
 			options: "Company",
-			default: "PT. JUARA ROTI INDONESIA",
+			get_query: () => ({ query: "custom_hr.services.payroll_access.payroll_company_query" }),
 		},
 	],
 };

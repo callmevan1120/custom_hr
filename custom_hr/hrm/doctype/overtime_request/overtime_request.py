@@ -20,7 +20,7 @@ Overtime Slip -> Additional Salary.
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import add_days, flt, getdate, time_diff_in_hours
+from frappe.utils import add_days, flt, get_time, getdate
 
 from custom_hr.api.roster import HR_ROLES
 from custom_hr.services.department_approvers import department_approvers
@@ -198,10 +198,15 @@ class OvertimeRequest(Document):
 		)
 
 	def validate_times(self):
-		if not self.start_time or not self.end_time:
+		if self.start_time in (None, "") or self.end_time in (None, ""):
 			frappe.throw(_("Jam mulai dan jam selesai wajib diisi"))
-		hours = time_diff_in_hours(self.end_time, self.start_time)
-		if hours <= 0:
+		start = get_time(self.start_time)
+		end = get_time(self.end_time)
+		hours = (
+			(end.hour * 3600 + end.minute * 60 + end.second)
+			- (start.hour * 3600 + start.minute * 60 + start.second)
+		) / 3600
+		if hours < 0:
 			hours += 24
 		if hours <= 0:
 			frappe.throw(_("Jam selesai harus setelah jam mulai"))

@@ -20,6 +20,7 @@ from custom_hr.api.payroll_input import (
 	plan_cell,
 )
 from custom_hr.api.payroll_match import nip_text
+from custom_hr.services.payroll_access import employee_scope_sql, require_employee_payroll_scope
 from custom_hr.services.payroll_penalties import daily_rate_for
 
 PAGE = "payroll-thr"
@@ -156,6 +157,8 @@ def _period_employees(start, end, company=None, search=None) -> list[dict]:
 	if search:
 		conditions.append("(emp.employee_name LIKE %(search)s OR emp.name LIKE %(search)s OR emp.employee_number LIKE %(search)s)")
 		params["search"] = f"%{search}%"
+	if scope_cond := employee_scope_sql("emp"):
+		conditions.append(scope_cond)
 
 	rows = frappe.db.sql(
 		f"""
@@ -292,6 +295,7 @@ def save_thr(month: str, changes: str | list) -> dict:
 
 	for change in changes:
 		employee = change.get("employee")
+		require_employee_payroll_scope(employee, company=companies.get(employee))
 		amount = flt(change.get("amount"))
 		if amount < 0:
 			frappe.throw(_("Nilai THR untuk {0} tidak boleh minus.").format(employee))

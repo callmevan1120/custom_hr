@@ -7,6 +7,7 @@ from frappe import _
 from frappe.utils import cint
 
 from custom_hr.services.employee_scope import SCOPE_ALL, SCOPE_OUTLET, employee_scope_info, matches_scope
+from custom_hr.services.payroll_access import salary_structure_matches_payroll_scope
 
 
 def validate_salary_structure(doc, method=None) -> None:
@@ -107,6 +108,7 @@ def salary_structure_query(doctype, txt, searchfield, start, page_len, filters):
 		fields=["name", "company", "lintas_company", "berlaku_untuk", "hanya_department"],
 		order_by="name asc",
 	)
+	rows = [r for r in rows if salary_structure_matches_payroll_scope(r)]
 	if company:
 		rows = [r for r in rows if r.company == company or cint(r.get("lintas_company"))]
 	if employee or company:

@@ -15,10 +15,12 @@ after_migrate = [
 	"custom_hr.services.pph21_ter_seed.seed_defaults",
 	"custom_hr.services.payroll_payable.seed_default_payable_account_number",
 	"custom_hr.services.attendance_overtime.sync_existing_attendances",
+	"custom_hr.services.payroll_access.setup_payroll_roles_and_permissions",
 ]
 after_sync = [
 	"custom_hr.install.set_default_overtime_component",
 	"custom_hr.services.pph21_ter_seed.seed_defaults",
+	"custom_hr.services.payroll_access.setup_payroll_roles_and_permissions",
 ]
 
 scheduler_events = {
@@ -56,29 +58,33 @@ app_include_js = "custom_hr.bundle.js"
 # ----------------------------------------------------------------------------
 
 doctype_js = {
-	"Bulk Salary Structure Assignment": "public/js/bulk_salary_structure_assignment.js",
+	"Additional Salary": "public/js/payroll_scope.js",
+	"Bulk Salary Structure Assignment": ["public/js/bulk_salary_structure_assignment.js", "public/js/payroll_scope.js"],
 	"Department": "public/js/shift_days.js",
 	"Employee": "public/js/employee_face.js",
 	"Leave Application": "public/js/leave_application.js",
 	"Outlet": ["public/js/outlet.js", "public/js/shift_days.js"],
 	"Overtime Request": "public/js/overtime_request.js",
-	"Payroll Entry": ["public/js/payroll_entry_match.js", "public/js/payroll_intercompany.js"],
-	"Salary Structure": "public/js/salary_structure.js",
-	"Salary Structure Assignment": "public/js/salary_structure_assignment.js",
+	"Payroll Entry": ["public/js/payroll_entry_match.js", "public/js/payroll_intercompany.js", "public/js/payroll_scope.js"],
+	"Salary Slip": "public/js/payroll_scope.js",
+	"Salary Structure": ["public/js/salary_structure.js", "public/js/payroll_scope.js"],
+	"Salary Structure Assignment": ["public/js/salary_structure_assignment.js", "public/js/payroll_scope.js"],
 	"Shift Location": "public/js/shift_location.js",
 	"Shift Request": "public/js/shift_request.js",
 }
 
 doctype_list_js = {
+	"Additional Salary": "public/js/payroll_scope_list.js",
 	"Attendance": "public/js/attendance_list.js",
 	"Employee Advance": "public/js/employee_advance_list.js",
 	"Employee Checkin": "public/js/employee_checkin_list.js",
 	"Holiday List Assignment": "public/js/holiday_list_assignment_list.js",
 	"Outlet": "public/js/outlet.js",
 	"Overtime Request": "public/js/overtime_request.js",
-	"Payroll Entry": ["public/js/payroll_bulk.js", "public/js/payroll_entry_match.js", "public/js/payroll_intercompany.js", "public/js/payroll_entry_list.js"],
-	"Salary Slip": ["public/js/payroll_bulk.js", "public/js/payroll_entry_match.js", "public/js/salary_slip_list.js"],
-	"Salary Structure Assignment": "public/js/salary_structure_assignment_list.js",
+	"Payroll Entry": ["public/js/payroll_bulk.js", "public/js/payroll_entry_match.js", "public/js/payroll_intercompany.js", "public/js/payroll_entry_list.js", "public/js/payroll_scope_list.js"],
+	"Salary Slip": ["public/js/payroll_bulk.js", "public/js/payroll_entry_match.js", "public/js/salary_slip_list.js", "public/js/payroll_scope_list.js"],
+	"Salary Structure": "public/js/payroll_scope_list.js",
+	"Salary Structure Assignment": ["public/js/salary_structure_assignment_list.js", "public/js/payroll_scope_list.js"],
 	"Shift Type": "public/js/shift_type_list.js",
 }
 
@@ -89,11 +95,21 @@ doctype_list_js = {
 permission_query_conditions = {
 	"Overtime Request": "custom_hr.api.overtime.get_permission_query_conditions",
 	"Overtime List": "custom_hr.api.overtime.get_list_permission_query_conditions",
+	"Payroll Entry": "custom_hr.services.payroll_access.payroll_entry_permission_query",
+	"Salary Slip": "custom_hr.services.payroll_access.salary_slip_permission_query",
+	"Salary Structure": "custom_hr.services.payroll_access.salary_structure_permission_query",
+	"Salary Structure Assignment": "custom_hr.services.payroll_access.ssa_permission_query",
+	"Additional Salary": "custom_hr.services.payroll_access.additional_salary_permission_query",
 }
 
 has_permission = {
 	"Overtime Request": "custom_hr.api.overtime.has_permission",
 	"Overtime List": "custom_hr.api.overtime.has_permission",
+	"Payroll Entry": "custom_hr.services.payroll_access.payroll_entry_has_permission",
+	"Salary Slip": "custom_hr.services.payroll_access.salary_slip_has_permission",
+	"Salary Structure": "custom_hr.services.payroll_access.salary_structure_has_permission",
+	"Salary Structure Assignment": "custom_hr.services.payroll_access.ssa_has_permission",
+	"Additional Salary": "custom_hr.services.payroll_access.additional_salary_has_permission",
 }
 
 # ----------------------------------------------------------------------------
@@ -111,10 +127,12 @@ override_doctype_class = {
 	"Attendance": "custom_hr.overrides.attendance.CustomAttendance",
 	"Salary Slip": "custom_hr.overrides.payroll.CustomSalarySlip",
 	"Salary Structure Assignment": "custom_hr.overrides.payroll.CustomSalaryStructureAssignment",
+	"Bulk Salary Structure Assignment": "custom_hr.overrides.payroll.CustomBulkSalaryStructureAssignment",
 	"Payroll Entry": "custom_hr.overrides.payroll.CustomPayrollEntry",
 }
 
 override_whitelisted_methods = {
+	"frappe.desk.query_report.run": "custom_hr.services.payroll_access.scoped_query_report_run",
 	"hrms.hr.doctype.leave_application.leave_application.get_leave_approver": "custom_hr.services.leave_approver.get_leave_approver",
 	"hrms.api.get_leave_approval_details": "custom_hr.services.leave_approver.get_leave_approval_details",
 	"hrms.api.get_current_employee_info": "custom_hr.services.employee_outlet.get_current_employee_info",
@@ -171,15 +189,33 @@ doc_events = {
 		"validate": "custom_hr.services.leave_auto_allocation.validate_leave_type",
 		"on_update": "custom_hr.services.leave_auto_allocation.on_leave_type_update",
 	},
+	"Payroll Entry": {
+		"before_validate": "custom_hr.services.payroll_access.validate_payroll_doc_scope",
+	},
+	"Additional Salary": {
+		"before_validate": "custom_hr.services.payroll_access.validate_payroll_doc_scope",
+	},
 	"Salary Slip": {
-		"before_validate": "custom_hr.services.payroll_penalties.fill_attendance_penalties",
+		"before_validate": [
+			"custom_hr.services.payroll_access.validate_payroll_doc_scope",
+			"custom_hr.services.payroll_penalties.fill_attendance_penalties",
+		],
 	},
 	"Salary Structure Assignment": {
-		"before_validate": "custom_hr.services.payroll_payable.fill_payable_account",
+		"before_validate": [
+			"custom_hr.services.payroll_access.validate_payroll_doc_scope",
+			"custom_hr.services.payroll_payable.fill_payable_account",
+		],
 	},
 	"Salary Structure": {
-		"validate": "custom_hr.services.salary_structure_scope.validate_salary_structure",
-		"on_update_after_submit": "custom_hr.services.salary_structure_scope.validate_salary_structure",
+		"validate": [
+			"custom_hr.services.payroll_access.validate_payroll_doc_scope",
+			"custom_hr.services.salary_structure_scope.validate_salary_structure",
+		],
+		"on_update_after_submit": [
+			"custom_hr.services.payroll_access.validate_payroll_doc_scope",
+			"custom_hr.services.salary_structure_scope.validate_salary_structure",
+		],
 	},
 	"Payroll Settings": {
 		"validate": [

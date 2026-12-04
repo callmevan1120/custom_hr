@@ -155,6 +155,37 @@ class TestOvertimeCap(unittest.TestCase):
 			uncapped.validate_times()
 		self.assertEqual(uncapped.planned_hours, 12)
 
+	def test_midnight_00_00_00_as_timedelta_zero_is_valid_and_does_not_get_stuck(self):
+		from datetime import timedelta
+
+		from custom_hr.services.overtime_approval import protect_employee_decisions
+
+		# MariaDB returns TIME '00:00:00' as timedelta(0), which is falsy in Python
+		end_midnight = self.request("Tanpa Batas", timedelta(hours=21), timedelta(0))
+		start_midnight = self.request("Tanpa Batas", timedelta(0), timedelta(hours=2, minutes=30))
+		same_time = self.request("Tanpa Batas", "21:00:00", "21:00:00")
+		with patch("frappe.db.get_value", return_value=0):
+			end_midnight.validate_times()
+			start_midnight.validate_times()
+			with self.assertRaises(frappe.ValidationError):
+				same_time.validate_times()
+		self.assertEqual(end_midnight.planned_hours, 3.0)
+		self.assertEqual(start_midnight.planned_hours, 2.5)
+
+		# protect_employee_decisions treats timedelta(0) and '00:00:00' as equal
+		old = frappe._dict(
+			date="2026-12-04", start_time=timedelta(hours=21), end_time=timedelta(0),
+			overtime_type="Lembur", company="C", outlet="O", approver_1=None, approver_2=None,
+			status="Menunggu HRD", employees=[frappe._dict(name="r1", employee="EMP-1", approval_state="Menunggu HRD")],
+		)
+		doc = frappe._dict(
+			name="OT-MIDNIGHT", date="2026-12-04", start_time="21:00:00", end_time="00:00:00",
+			overtime_type="Lembur", company="C", outlet="O", approver_1=None, approver_2=None,
+			status="Menunggu HRD", employees=[frappe._dict(name="r1", employee="EMP-1", approval_state="Menunggu HRD")],
+			flags=frappe._dict(), is_new=lambda: False, get_doc_before_save=lambda: old,
+		)
+		protect_employee_decisions(doc)
+
 
 class TestCheckinShift(unittest.TestCase):
 	def test_the_shift_locked_at_check_in_is_found_by_its_work_date(self):

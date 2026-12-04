@@ -36,7 +36,10 @@ class LeaveCalendar {
 		this.page.main.on("click", ".ac-next", () => { this.month.add(1, "month"); this.load(); });
 		this.page.main.on("click", ".ac-today", () => { this.month = moment(frappe.datetime.get_today()).startOf("month"); this.load(); });
 		this.page.main.on("click", ".ac-day-button", (event) => this.open_day(event.currentTarget.dataset.date));
-		this.page.main.on("click", ".ac-badge", (event) => this.open_day(event.currentTarget.dataset.date, event.currentTarget.dataset.kind));
+		this.page.main.on("click", ".ac-badge", (event) => {
+			const { date, kind, status } = event.currentTarget.dataset;
+			this.open_day(date, kind, status && status !== "overtime" ? status : null);
+		});
 		this.page.main.on("click", ".ac-retry", () => this.load());
 		this.load();
 	}
@@ -91,24 +94,30 @@ class LeaveCalendar {
 			html += `<div class="ac-day ${day.month() !== this.month.month() ? "ac-outside" : ""} ${date === today ? "ac-current" : ""} ${[0, 6].includes(index % 7) ? "ac-weekend" : ""}">
 				<button class="ac-day-button" data-date="${date}" aria-label="${escape(day.format("dddd, DD MMMM YYYY"))}" ${date === today ? 'aria-current="date"' : ""}><span class="ac-date-number">${day.date()}</span>${date === today ? `<small>${__("Today")}</small>` : ""}</button>`;
 			for (const [status, label, kind] of this.badge_types()) {
-				if (values[status]) html += `<button class="ac-badge ac-${status}" data-date="${date}" data-kind="${kind}" aria-label="${escape(label)} (${Number(values[status])})"><span class="ac-badge-label">${escape(label)}</span><span class="ac-badge-count">${Number(values[status])}</span></button>`;
+				if (values[status]) html += `<button class="ac-badge ac-${status}" data-date="${date}" data-kind="${kind}" data-status="${status}" aria-label="${escape(label)} (${Number(values[status])})"><span class="ac-badge-label">${escape(label)}</span><span class="ac-badge-count">${Number(values[status])}</span></button>`;
 			}
 			html += "</div>";
 		}
 		this.page.main.find(".ac-calendar").html(html);
 	}
 
-	open_day(date, kind = null) {
+	open_day(date, kind = null, status = null) {
 		const dialog = new frappe.ui.Dialog({ title: __("Leave, Permission & Overtime — {0}", [frappe.datetime.str_to_user(date)]), size: "extra-large", fields: [{ fieldname: "body", fieldtype: "HTML" }] });
 		dialog.approval_date = date;
 		dialog.approval_kind = kind;
+		dialog.approval_status = status;
 		dialog.approval_filters = this.args();
-		dialog.fields_dict.body.$wrapper.on("click", ".ac-open", (event) => {
+		const body = dialog.fields_dict.body.$wrapper;
+		body.on("click", ".ac-status-tab", (event) => {
+			dialog.approval_status = event.currentTarget.dataset.status || null;
+			this.render_day(dialog);
+		});
+		body.on("click", ".ac-open", (event) => {
 			const item = dialog.approval_items[Number(event.currentTarget.dataset.index)];
 			frappe.set_route("Form", item.doctype, item.name);
 			dialog.hide();
 		});
-		dialog.fields_dict.body.$wrapper.on("click", ".ac-decision", (event) => {
+		body.on("click", ".ac-decision", (event) => {
 			const button = event.currentTarget;
 			const item = dialog.approval_items[Number(button.dataset.index)];
 			const action = item.actions[Number(button.dataset.action)];
@@ -116,7 +125,6 @@ class LeaveCalendar {
 			const note = item.kind === "leave" && item.from_date !== item.to_date ? __("The decision applies to the whole date range of this request.") : "";
 			frappe.confirm(__("{0} request from {1} ({2})?", [action.kind === "approve" ? __("Approve") : __("Reject"), frappe.utils.escape_html(person.employee_name), frappe.utils.escape_html(item.name)]) + " " + note, () => this.decide(dialog, item, action));
 		});
-		const body = dialog.fields_dict.body.$wrapper;
 		body.on("click", ".ac-attachment", (event) => {
 			const button = event.currentTarget;
 			const item = dialog.approval_items?.[Number(button.dataset.index)];
@@ -184,27 +192,96 @@ class LeaveCalendar {
 		preview.show();
 	}
 
+	status_groups() {
+		return [
+			["leave_request", __("Pending")],
+			["approved_leave", __("Approved")],
+			["rejected", __("Rejected")],
+			["cancelled", __("Cancelled")],
+		];
+	}
+
+	item_status_key(item) {
+		if (item.kind === "overtime") return this.overtime_tone(item.status);
+		return item.calendar_status || "leave_request";
+	}
+
+	row_html(item, index) {
+		const escape = value => frappe.utils.escape_html(String(value || ""));
+		const person = item.employees[0];
+		const [status, label] = item.kind === "overtime" ? ["overtime", __("Overtime")] : this.leave_types().find(([key]) => key === item.calendar_status) || this.leave_types()[0];
+		return `<tr><td><strong>${escape(person.employee_name)}</strong><small class="text-muted ac-subline">${escape(person.employee)}</small>${item.company ? `<small class="text-muted ac-subline">${escape(item.company)}</small>` : ""}</td>
+			<td><span class="ac-kind ac-${status}">${escape(label)}</span> ${this.details_html(item, index)} ${item.from_date !== item.to_date ? `<small class="text-muted">(${escape(item.from_date)} – ${escape(item.to_date)})</small>` : ""}
+			<div class="ac-subline"><button class="btn btn-link ac-open" data-index="${index}">${escape(item.name)}</button>${this.submitted_at_html(item)}</div>${this.balance_html(item)}${item.description ? `<div class="ac-reason">${escape(item.description)}</div>` : ""}${this.attachments_html(item, index)}</td>
+			<td><span class="ac-stage ac-${item.kind === "overtime" ? this.overtime_tone(item.status) : status}">${escape(item.status)}</span></td>
+			<td><div class="ac-request-actions">${item.actions.length ? item.actions.map((action, actionIndex) => `<button class="btn btn-xs ${action.kind === "approve" ? "btn-primary" : "btn-danger"} ac-decision" data-index="${index}" data-action="${actionIndex}" title="${escape(action.next_state)}">${action.kind === "approve" ? __("Approve") : __("Reject")}</button>`).join("") : `<span class="text-muted">${__("View only")}</span>`}</div></td></tr>`;
+	}
+
+	render_day(dialog, { scroll_top = 0 } = {}) {
+		const body = dialog.fields_dict.body.$wrapper;
+		const items = dialog.approval_items || [];
+		if (!items.length) { body.text(__("There are no requests you can view on this date.")); return; }
+
+		const escape = value => frappe.utils.escape_html(String(value || ""));
+		const buckets = new Map(this.status_groups().map(([key, label]) => [key, { key, label, rows: [] }]));
+		items.forEach((item, index) => {
+			const key = this.item_status_key(item);
+			const group = buckets.get(key) || buckets.get("leave_request");
+			group.rows.push({ item, index });
+		});
+		const non_empty = [...buckets.values()].filter(group => group.rows.length > 0);
+		if (dialog.approval_status && !non_empty.some(group => group.key === dialog.approval_status)) {
+			dialog.approval_status = null;
+		}
+
+		let html = "";
+		if (non_empty.length > 1) {
+			const active = dialog.approval_status || "";
+			html += `<div class="ac-status-tabs" role="tablist">`;
+			html += `<button type="button" class="ac-status-tab ac-status-tab-all${!active ? " is-active" : ""}" data-status="" role="tab" aria-selected="${!active}">${__("All")} <span class="ac-tab-count">${items.length}</span></button>`;
+			for (const group of non_empty) {
+				const is_active = active === group.key;
+				html += `<button type="button" class="ac-status-tab ac-${group.key}${is_active ? " is-active" : ""}" data-status="${group.key}" role="tab" aria-selected="${is_active}">${escape(group.label)} <span class="ac-tab-count">${group.rows.length}</span></button>`;
+			}
+			html += `</div>`;
+		}
+
+		const visible = dialog.approval_status ? non_empty.filter(group => group.key === dialog.approval_status) : non_empty;
+		const show_headers = visible.length > 1;
+		html += `<div class="ac-table-scroll"><table class="table ac-table"><thead><tr><th>${__("Employee")}</th><th>${__("Leave / Permission / Overtime")}</th><th>${__("Status")}</th><th>${__("Action")}</th></tr></thead><tbody>`;
+		for (const group of visible) {
+			if (show_headers) {
+				html += `<tr class="ac-group-row"><td colspan="4"><span class="ac-group-pill ac-${group.key}">${escape(group.label)}</span><span class="ac-group-count">${group.rows.length}</span></td></tr>`;
+			}
+			for (const { item, index } of group.rows) {
+				html += this.row_html(item, index);
+			}
+		}
+		body.html(html + "</tbody></table></div>");
+		if (scroll_top > 0) {
+			const scroller = body.find?.(".ac-table-scroll")?.[0];
+			if (scroller) {
+				scroller.scrollTop = scroll_top;
+				if (typeof requestAnimationFrame === "function") {
+					requestAnimationFrame(() => { scroller.scrollTop = scroll_top; });
+				}
+			}
+		}
+	}
+
 	async load_day(dialog) {
 		const body = dialog.fields_dict.body.$wrapper;
 		const token = dialog.leave_load_token = (dialog.leave_load_token || 0) + 1;
-		body.text(__("Loading requests..."));
+		const existing_scroller = body.find?.(".ac-table-scroll")?.[0];
+		const scroll_top = existing_scroller ? Number(existing_scroller.scrollTop || 0) : 0;
+		if (!existing_scroller) {
+			body.text(__("Loading requests..."));
+		}
 		try {
 			const data = await this.request(dialog.approval_date, dialog.approval_date, { ...dialog.approval_filters, kind: dialog.approval_kind || null });
 			if (token !== dialog.leave_load_token) return;
 			dialog.approval_items = data.items;
-			const escape = value => frappe.utils.escape_html(String(value || ""));
-			if (!data.items.length) { body.text(__("There are no requests you can view on this date.")); return; }
-			let html = `<div class="ac-table-scroll"><table class="table ac-table"><thead><tr><th>${__("Employee")}</th><th>${__("Leave / Permission / Overtime")}</th><th>${__("Status")}</th><th>${__("Action")}</th></tr></thead><tbody>`;
-			data.items.forEach((item, index) => {
-				const person = item.employees[0];
-				const [status, label] = item.kind === "overtime" ? ["overtime", __("Overtime")] : this.leave_types().find(([key]) => key === item.calendar_status) || this.leave_types()[0];
-				html += `<tr><td><strong>${escape(person.employee_name)}</strong><small class="text-muted ac-subline">${escape(person.employee)}</small>${item.company ? `<small class="text-muted ac-subline">${escape(item.company)}</small>` : ""}</td>
-					<td><span class="ac-kind ac-${status}">${escape(label)}</span> ${this.details_html(item, index)} ${item.from_date !== item.to_date ? `<small class="text-muted">(${escape(item.from_date)} – ${escape(item.to_date)})</small>` : ""}
-					<div class="ac-subline"><button class="btn btn-link ac-open" data-index="${index}">${escape(item.name)}</button>${this.submitted_at_html(item)}</div>${this.balance_html(item)}${item.description ? `<div class="ac-reason">${escape(item.description)}</div>` : ""}${this.attachments_html(item, index)}</td>
-					<td><span class="ac-stage ac-${item.kind === "overtime" ? this.overtime_tone(item.status) : status}">${escape(item.status)}</span></td>
-					<td><div class="ac-request-actions">${item.actions.length ? item.actions.map((action, actionIndex) => `<button class="btn btn-xs ${action.kind === "approve" ? "btn-primary" : "btn-danger"} ac-decision" data-index="${index}" data-action="${actionIndex}" title="${escape(action.next_state)}">${action.kind === "approve" ? __("Approve") : __("Reject")}</button>`).join("") : `<span class="text-muted">${__("View only")}</span>`}</div></td></tr>`;
-			});
-			body.html(html + "</tbody></table></div>");
+			this.render_day(dialog, { scroll_top });
 		} catch {
 			if (token === dialog.leave_load_token) body.text(__("Failed to load requests. Close and reopen this date."));
 		}

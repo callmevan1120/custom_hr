@@ -20,6 +20,7 @@ NO_DEPARTMENT = "(tanpa departemen)"
 
 
 def execute(filters=None):
+	frappe.has_permission("Salary Slip", "read", throw=True)
 	filters = filters or {}
 	from_date = getdate(filters.get("from_date") or get_first_day(getdate()))
 	to_date = getdate(filters.get("to_date") or get_last_day(getdate()))
@@ -42,6 +43,11 @@ def execute(filters=None):
 		company_condition = "AND ss.company = %(company)s"
 		params["company"] = company
 
+	from custom_hr.services.payroll_access import employee_scope_sql
+
+	scope_cond = employee_scope_sql("e")
+	scope_clause = f"AND {scope_cond}" if scope_cond else ""
+
 	slips = frappe.db.sql(
 		f"""
 		SELECT ss.name, ss.employee, ss.gross_pay, ss.total_deduction, ss.net_pay,
@@ -52,6 +58,7 @@ def execute(filters=None):
 			AND ss.start_date >= %(from_date)s
 			AND ss.end_date <= %(to_date)s
 			{company_condition}
+			{scope_clause}
 		""",
 		params,
 		as_dict=True,

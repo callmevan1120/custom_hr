@@ -52,7 +52,14 @@ class PayrollThrPage {
 		this.controls.month.set_value(periods[1].value);
 		add("cutoff_date", { label: __("Patokan Hari Raya"), fieldtype: "Date", default: frappe.datetime.get_today(), change: () => this.refresh() });
 		this.controls.cutoff_date.set_value(frappe.datetime.get_today());
-		add("company", { label: __("Company"), fieldtype: "Link", options: "Company", placeholder: __("Semua Company"), change: () => this.refresh() });
+		add("company", {
+			label: __("Company"),
+			fieldtype: "Link",
+			options: "Company",
+			placeholder: __("Semua Company"),
+			get_query: () => ({ query: "custom_hr.services.payroll_access.payroll_company_query" }),
+			change: () => this.refresh(),
+		});
 		add("rounding_mode", {
 			label: __("Pembulatan Masa Kerja"),
 			fieldtype: "Select",

@@ -7,6 +7,7 @@ from frappe import _
 from frappe.utils import cint, flt, getdate, nowdate, strip_html
 
 from custom_hr.api.payroll_input import period_bounds
+from custom_hr.services.payroll_access import company_matches_payroll_scope, require_company_payroll_scope
 
 SETTINGS = "Payroll Settings"
 DEFAULT_PAYER_COMPANY = "PT. JUARA ROTI INDONESIA"
@@ -211,6 +212,7 @@ def get_intercompany_targets(
 	)
 	if payroll_entry and payer:
 		entries = [e for e in entries if e.company != payer]
+	entries = [e for e in entries if company_matches_payroll_scope(e.company)]
 
 	existing_map = _existing_payment_jes([e.name for e in entries])
 	rows = []
@@ -467,6 +469,7 @@ def create_intercompany_journal(
 
 	try:
 		pe_doc = frappe.get_doc("Payroll Entry", payroll_entry)
+		require_company_payroll_scope(pe_doc.company)
 		credit_acc = resolve_outlet_credit_account(
 			pe_doc.company,
 			hint=outlet_hint,

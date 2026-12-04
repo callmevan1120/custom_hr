@@ -40,6 +40,16 @@
 .ac-spinner { width: 18px; height: 18px; border: 2px solid var(--border-color, #e3e8ef); border-top-color: #6288cf; border-radius: 50%; animation: ac-spin .8s linear infinite; }
 .ac-load-error { flex-direction: column; gap: 10px; }
 @keyframes ac-spin { to { transform: rotate(360deg); } }
+.ac-status-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.ac-status-tab { display: inline-flex; align-items: center; gap: 6px; border: 1px solid transparent; border-radius: 6px; padding: 5px 10px; font-size: 12px; font-weight: 500; cursor: pointer; transition: filter .12s ease; }
+.ac-status-tab:hover { filter: brightness(.95); }
+.ac-status-tab.is-active { box-shadow: inset 0 0 0 1.5px currentColor; font-weight: 600; }
+.ac-status-tab-all { background: var(--subtle-fg, #f1f5f9); color: var(--text-color, #1f2937); border-color: var(--border-color, #e3e8ef); }
+.ac-tab-count { font-size: 11px; opacity: .85; font-variant-numeric: tabular-nums; }
+.ac-group-row td { background: var(--subtle-fg, #f8fafc) !important; padding: 7px 10px !important; border-top: 1px solid var(--border-color, #e3e8ef) !important; }
+.ac-group-row:hover { background: var(--subtle-fg, #f8fafc) !important; }
+.ac-group-pill { display: inline-block; border-radius: 4px; padding: 2px 7px; font-size: 11px; font-weight: 600; margin-right: 6px; }
+.ac-group-count { font-size: 11px; color: var(--text-muted, #67758a); font-variant-numeric: tabular-nums; }
 .ac-table-scroll { max-height: 65vh; overflow: auto; border: 1px solid var(--border-color, #e3e8ef); border-radius: 7px; }
 .ac-table { margin: 0; min-width: 680px; font-size: 12px; }
 .ac-table th { position: sticky; top: 0; z-index: 1; background: var(--subtle-fg, #f8fafc); font-size: 11px; color: var(--text-muted, #67758a); padding: 10px !important; border-top: 0 !important; }

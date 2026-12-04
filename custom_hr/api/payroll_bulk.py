@@ -9,6 +9,12 @@ from frappe import _
 from frappe.utils import cint, strip_html
 
 from custom_hr.api.payroll_input import period_bounds
+from custom_hr.services.payroll_access import (
+	company_matches_payroll_scope,
+	company_scope_sql,
+	employee_scope_sql,
+	require_company_payroll_scope,
+)
 
 FREQUENCY = "Monthly"
 
@@ -36,13 +42,16 @@ def blocker(key: tuple, done: set | dict, account: str | None, cost_center: str 
 
 def _create_targets(start, end) -> list[dict]:
 	"""One target per company and payable account: the native Payroll Entry only takes employees of one account."""
+	emp_scope = employee_scope_sql("emp")
+	emp_scope_clause = f"AND {emp_scope}" if emp_scope else ""
 	rows = frappe.db.sql(
-		"""
+		f"""
 		SELECT ssa.company, ssa.payroll_payable_account AS account, COUNT(DISTINCT ssa.employee) AS employees
 		FROM `tabSalary Structure Assignment` ssa
 		JOIN `tabEmployee` emp ON emp.name = ssa.employee
 		WHERE ssa.docstatus = 1 AND ssa.from_date <= %(end)s
 			AND (emp.status = 'Active' OR emp.relieving_date >= %(start)s)
+			{emp_scope_clause}
 		GROUP BY ssa.company, ssa.payroll_payable_account
 		ORDER BY ssa.company, ssa.payroll_payable_account
 		""",
@@ -77,14 +86,17 @@ def _create_targets(start, end) -> list[dict]:
 
 
 def _submit_targets(start, end) -> list[dict]:
+	co_scope = company_scope_sql("pe.company")
+	co_scope_clause = f"AND {co_scope}" if co_scope else ""
 	rows = frappe.db.sql(
-		"""
+		f"""
 		SELECT pe.name, pe.company, pe.payroll_payable_account AS account,
 			pe.status,
 			COUNT(ss.name) AS slips, COALESCE(SUM(ss.net_pay), 0) AS net_pay
 		FROM `tabPayroll Entry` pe
 		LEFT JOIN `tabSalary Slip` ss ON ss.payroll_entry = pe.name AND ss.docstatus = 0
 		WHERE pe.docstatus = 1 AND pe.start_date = %(start)s AND pe.end_date = %(end)s
+			{co_scope_clause}
 		GROUP BY pe.name, pe.company, pe.payroll_payable_account, pe.status
 		HAVING COUNT(ss.name) > 0 OR pe.status = 'Queued'
 		ORDER BY pe.company
@@ -114,13 +126,16 @@ def get_preflight(month: str) -> dict:
 	_require("read")
 	start, end = period_bounds(month)
 	params = {"start": start, "end": end}
+	emp_scope = employee_scope_sql("e")
+	emp_scope_clause = f"AND {emp_scope}" if emp_scope else ""
 
 	missing_ssa = frappe.db.sql(
-		"""
+		f"""
 		SELECT e.name, e.employee_name, e.company, e.department, e.date_of_joining
 		FROM `tabEmployee` e
 		WHERE (e.status = 'Active' OR e.relieving_date >= %(start)s)
 			AND (e.date_of_joining IS NULL OR e.date_of_joining <= %(end)s)
+			{emp_scope_clause}
 			AND NOT EXISTS (
 				SELECT 1 FROM `tabSalary Structure Assignment` ssa
 				WHERE ssa.employee = e.name AND ssa.docstatus = 1 AND ssa.from_date <= %(end)s
@@ -132,12 +147,13 @@ def get_preflight(month: str) -> dict:
 	)
 
 	missing_payable = frappe.db.sql(
-		"""
+		f"""
 		SELECT ssa.name, ssa.employee, e.employee_name, ssa.company
 		FROM `tabSalary Structure Assignment` ssa
 		JOIN `tabEmployee` e ON e.name = ssa.employee
 		WHERE ssa.docstatus = 1 AND ssa.from_date <= %(end)s
 			AND (e.status = 'Active' OR e.relieving_date >= %(start)s)
+			{emp_scope_clause}
 			AND (ssa.payroll_payable_account IS NULL OR ssa.payroll_payable_account = '')
 		ORDER BY ssa.company, e.employee_name
 		""",
@@ -149,11 +165,12 @@ def get_preflight(month: str) -> dict:
 		{
 			c
 			for c in frappe.db.sql_list(
-				"""
-				SELECT DISTINCT company FROM `tabEmployee`
-				WHERE company IS NOT NULL AND company != ''
-					AND (status = 'Active' OR relieving_date >= %(start)s)
-					AND (date_of_joining IS NULL OR date_of_joining <= %(end)s)
+				f"""
+				SELECT DISTINCT e.company FROM `tabEmployee` e
+				WHERE e.company IS NOT NULL AND e.company != ''
+					AND (e.status = 'Active' OR e.relieving_date >= %(start)s)
+					AND (e.date_of_joining IS NULL OR e.date_of_joining <= %(end)s)
+					{emp_scope_clause}
 				""",
 				params,
 			)
@@ -191,18 +208,26 @@ def get_preflight(month: str) -> dict:
 				}
 			)
 
-	pending_overtime = frappe.get_all(
-		"Overtime Request",
-		filters={"date": ["between", [start, end]], "status": ["not in", ["Disetujui", "Ditolak"]]},
-		fields=["name", "company", "date", "status", "planned_hours"],
-		order_by="date asc, company asc",
-	)
-	pending_leave = frappe.get_all(
-		"Leave Application",
-		filters={"docstatus": 0, "status": "Open", "from_date": ["<=", end], "to_date": [">=", start]},
-		fields=["name", "employee", "employee_name", "company", "leave_type", "from_date", "to_date"],
-		order_by="from_date asc, company asc",
-	)
+	pending_overtime = [
+		row
+		for row in frappe.get_all(
+			"Overtime Request",
+			filters={"date": ["between", [start, end]], "status": ["not in", ["Disetujui", "Ditolak"]]},
+			fields=["name", "company", "date", "status", "planned_hours"],
+			order_by="date asc, company asc",
+		)
+		if company_matches_payroll_scope(row.company)
+	]
+	pending_leave = [
+		row
+		for row in frappe.get_all(
+			"Leave Application",
+			filters={"docstatus": 0, "status": "Open", "from_date": ["<=", end], "to_date": [">=", start]},
+			fields=["name", "employee", "employee_name", "company", "leave_type", "from_date", "to_date"],
+			order_by="from_date asc, company asc",
+		)
+		if company_matches_payroll_scope(row.company)
+	]
 
 	ter_enabled = bool(cint(frappe.db.get_single_value("Payroll Settings", "enable_pph21_ter")))
 	ter_companies = (
@@ -220,6 +245,7 @@ def get_preflight(month: str) -> dict:
 		FROM `tabEmployee` e
 		WHERE (e.status = 'Active' OR e.relieving_date >= %(start)s)
 			AND (e.date_of_joining IS NULL OR e.date_of_joining <= %(end)s)
+			{emp_scope_clause}
 			{ter_filter_sql}
 			AND ((e.nik IS NULL OR e.nik = '') OR (e.marital_status IS NULL OR e.marital_status = ''))
 		ORDER BY e.company, e.employee_name
@@ -228,12 +254,16 @@ def get_preflight(month: str) -> dict:
 		as_dict=True,
 	)
 
-	entry_issues = frappe.get_all(
-		"Payroll Entry",
-		filters={"start_date": start, "end_date": end, "docstatus": 1, "status": ["in", ["Queued", "Failed"]]},
-		fields=["name", "company", "status", "error_message"],
-		order_by="company asc",
-	)
+	entry_issues = [
+		row
+		for row in frappe.get_all(
+			"Payroll Entry",
+			filters={"start_date": start, "end_date": end, "docstatus": 1, "status": ["in", ["Queued", "Failed"]]},
+			fields=["name", "company", "status", "error_message"],
+			order_by="company asc",
+		)
+		if company_matches_payroll_scope(row.company)
+	]
 	for entry in entry_issues:
 		entry.error_message = strip_html(entry.error_message or "")
 
@@ -268,6 +298,7 @@ def create_payroll_entry(month: str, target: str) -> str | None:
 	row = next((row for row in _create_targets(start, end) if row.name == target), None)
 	if not row or row.reason:
 		return (row and row.reason) or _("Not found in this period")
+	require_company_payroll_scope(row.company)
 	return _run(row.company, lambda: _create(row, start, end))
 
 
@@ -279,6 +310,7 @@ def submit_payroll_entry(month: str, target: str) -> str | None:
 	row = next((row for row in _submit_targets(start, end) if row.name == target), None)
 	if not row or row.queued:
 		return (row and row.reason) or _("No draft salary slips")
+	require_company_payroll_scope(row.company)
 	return _run(row.company, lambda: _submit(row.name))
 
 
