@@ -399,7 +399,6 @@ fixtures = [
 		"filters": [["name", "in", ["Setujui", "Tolak"]]],
 	},
 	{"doctype": "Salary Component", "filters": [["name", "in", ["Lembur", "Tunjangan Tetap"]]]},
-	{"doctype": "Overtime Type", "filters": [["name", "=", "Lembur"]]},
 	{
 		"doctype": "Custom DocPerm",
 		"filters": [["parent", "in", ["Overtime Type", "Employee", "Shift Type"]]],
