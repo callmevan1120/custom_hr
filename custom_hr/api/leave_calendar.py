@@ -168,9 +168,10 @@ def _request(doc, kind, actions, workflow, overtime_row=None, attachments=None):
 			frappe.throw(_("Choose the employee to process."))
 		employees = [{"employee": overtime_row.employee, "employee_name": overtime_row.employee_name or overtime_row.employee}]
 		start = end = getdate(doc.date)
-		details = f"{doc.start_time} – {doc.end_time} ({doc.planned_hours} " + _("hours") + ")"
+		start_text, end_text = _clock_text(doc.start_time), _clock_text(doc.end_time)
+		details = f"{start_text} – {end_text} ({doc.planned_hours} " + _("hours") + ")"
 		description = doc.get("reason") or ""
-		overtime = {"start_time": str(doc.start_time), "end_time": str(doc.end_time), "planned_hours": doc.planned_hours, "employee_count": len(doc.employees)}
+		overtime = {"start_time": start_text, "end_time": end_text, "planned_hours": doc.planned_hours, "employee_count": len(doc.employees)}
 	return {
 		"doctype": doc.doctype, "name": doc.name, "kind": kind,
 		"employee": employees[0]["employee"],
@@ -395,8 +396,14 @@ def update_overtime_hours(name, hours, modified):
 	finally:
 		doc.flags.pop("overtime_time_token", None)
 	doc.add_comment("Info", _("Total jam lembur diubah oleh {0}: {1} → {2}").format(get_fullname(frappe.session.user), before, _hours_label(doc)))
-	return {"name": doc.name, "start_time": str(doc.start_time), "end_time": str(doc.end_time), "planned_hours": doc.planned_hours, "modified": str(doc.modified)}
+	return {"name": doc.name, "start_time": _clock_text(doc.start_time), "end_time": _clock_text(doc.end_time), "planned_hours": doc.planned_hours, "modified": str(doc.modified)}
+
+
+def _clock_text(value) -> str:
+	if value in (None, ""):
+		return ""
+	return get_time(value).strftime("%H:%M:%S")
 
 
 def _hours_label(doc):
-	return f"{flt(doc.planned_hours, 2):g} " + _("jam") + f" ({str(doc.start_time)[:5]}–{str(doc.end_time)[:5]})"
+	return f"{flt(doc.planned_hours, 2):g} " + _("jam") + f" ({_clock_text(doc.start_time)[:5]}–{_clock_text(doc.end_time)[:5]})"

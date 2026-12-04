@@ -27,7 +27,7 @@ def validate_hourly_leave(doc, method=None):
 		doc.from_time = doc.to_time = None
 		doc.jam_izin = 0
 		return
-	if not (doc.from_time and doc.to_time):
+	if doc.from_time in (None, "") or doc.to_time in (None, ""):
 		frappe.throw(_("Isi Jam Mulai dan Jam Selesai untuk izin per jam."))
 	start, end = to_timedelta(doc.from_time), to_timedelta(doc.to_time)
 	if end <= start:

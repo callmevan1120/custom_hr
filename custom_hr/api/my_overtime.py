@@ -10,7 +10,7 @@ The employee always comes from the session, never from the payload.
 
 import frappe
 from frappe import _
-from frappe.utils import nowdate
+from frappe.utils import get_time, nowdate
 from hrms.api import get_current_employee
 
 from custom_hr.services.employee_scope import (
@@ -22,6 +22,12 @@ from custom_hr.services.overtime_approval import PENDING_STATES, SELF_REQUEST_TO
 
 HISTORY_LIMIT = 30
 DEFAULT_OVERTIME_TYPE = "Lembur"
+
+
+def _clock_text(value) -> str:
+	if value in (None, ""):
+		return ""
+	return get_time(value).strftime("%H:%M:%S")
 
 
 def _can_cancel(doc, employee):
@@ -49,7 +55,7 @@ def get_my_overtime() -> dict:
 		row = next(row for row in doc.employees if row.employee == employee)
 		status = employee_state(doc, row)
 		history.append({
-			"doctype": "Overtime Request", "name": doc.name, "creation": str(doc.creation), "date": str(doc.date), "overtime_type": doc.overtime_type, "start_time": str(doc.start_time), "end_time": str(doc.end_time),
+			"doctype": "Overtime Request", "name": doc.name, "creation": str(doc.creation), "date": str(doc.date), "overtime_type": doc.overtime_type, "start_time": _clock_text(doc.start_time), "end_time": _clock_text(doc.end_time),
 			"planned_hours": doc.planned_hours, "reason": doc.reason, "status": status, "waiting_for": waiting_for(doc, status), "can_cancel": _can_cancel(doc, employee),
 		})
 	info = employee_scope_info(employee)

@@ -5,7 +5,7 @@ from copy import deepcopy
 import frappe
 from frappe import _
 from frappe.model.workflow import get_transitions, has_approval_access
-from frappe.utils import now_datetime
+from frappe.utils import get_time, now_datetime
 
 DECISION_TOKEN = object()  # Identity cannot be supplied through a JSON document/flags.
 TIME_EDIT_TOKEN = object()  # set only by the Working Calendar hour correction of the current approver
@@ -48,6 +48,14 @@ def aggregate_state(doc):
 	return "Disetujui" if "Disetujui" in states else "Ditolak"
 
 
+def _comparable(field, value):
+	if value in (None, ""):
+		return ""
+	if field in ("start_time", "end_time"):
+		return get_time(value).strftime("%H:%M:%S")
+	return str(value)
+
+
 def protect_employee_decisions(doc):
 	if doc.flags.get("employee_decision_token") is DECISION_TOKEN:
 		return
@@ -68,7 +76,7 @@ def protect_employee_decisions(doc):
 		fixed = ("date", "start_time", "end_time", "overtime_type", "company", "outlet", "approver_1", "approver_2", "status")
 		if doc.flags.get("overtime_time_token") is TIME_EDIT_TOKEN:
 			fixed = tuple(field for field in fixed if field not in ("start_time", "end_time"))
-		if any(str(doc.get(field) or "") != str(old.get(field) or "") for field in fixed) or [(r.name, r.employee) for r in doc.employees] != [(r.name, r.employee) for r in old.employees]:
+		if any(_comparable(field, doc.get(field)) != _comparable(field, old.get(field)) for field in fixed) or [(r.name, r.employee) for r in doc.employees] != [(r.name, r.employee) for r in old.employees]:
 			frappe.throw(_("Pengajuan yang sudah diproses per karyawan tidak boleh diubah atau diputuskan sekaligus."))
 	elif len(doc.employees) > 1 and doc.status != old.status and doc.flags.get("employee_initialization_token") is not DECISION_TOKEN:
 		frappe.throw(_("Gunakan Working Calendar untuk approve/reject setiap karyawan secara terpisah."))
