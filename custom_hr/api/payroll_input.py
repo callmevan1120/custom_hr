@@ -13,6 +13,12 @@ from frappe import _
 from frappe.utils import add_months, flt, getdate
 
 from custom_hr.api import require_page_access
+from custom_hr.services.payroll_access import (
+	SCOPE_OUTLET,
+	SCOPE_PH,
+	require_employee_payroll_scope,
+	user_payroll_scope,
+)
 
 PAGE = "payroll-period-input"
 CUTOFF_DAY = 25  # outlet period runs from the 26th of the previous month to the 25th
@@ -67,6 +73,11 @@ def _employees(start, end, company=None, search=None) -> list[dict]:
 		query = query.where(ssa.company == company)
 	if search:
 		query = query.where(emp.employee_name.like(f"%{search}%") | emp.name.like(f"%{search}%"))
+	scope = user_payroll_scope()
+	if scope == SCOPE_OUTLET:
+		query = query.where(emp.outlet.notnull() & (emp.outlet != ""))
+	elif scope == SCOPE_PH:
+		query = query.where(emp.outlet.isnull() | (emp.outlet == ""))
 	return query.run(as_dict=True)
 
 
@@ -158,6 +169,7 @@ def save_period_input(month: str, changes: str | list) -> dict:
 
 	for change in changes:
 		employee, component = change["employee"], change["component"]
+		require_employee_payroll_scope(employee, company=companies.get(employee))
 		amount = flt(change.get("amount"))
 		if component not in allowed:
 			frappe.throw(_("Komponen {0} tidak tampil di Input Additional Salary.").format(component))

@@ -93,6 +93,11 @@ def _query_slips(filters: dict) -> list:
 		conditions.append("ss.company = %s")
 		params.append(filters["company"])
 
+	from custom_hr.services.payroll_access import employee_scope_sql
+
+	if scope_cond := employee_scope_sql("emp"):
+		conditions.append(scope_cond)
+
 	where = " AND ".join(conditions)
 	return frappe.db.sql(
 		f"""

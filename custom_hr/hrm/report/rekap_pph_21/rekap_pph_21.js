@@ -19,6 +19,7 @@ frappe.query_reports["Rekap PPh 21"] = {
 			label: __("Company"),
 			fieldtype: "Link",
 			options: "Company",
+			get_query: () => ({ query: "custom_hr.services.payroll_access.payroll_company_query" }),
 		},
 		{
 			fieldname: "payroll_entry",

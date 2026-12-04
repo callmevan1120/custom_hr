@@ -1,6 +1,9 @@
 import frappe
 from frappe import _
 from frappe.utils import flt
+from hrms.payroll.doctype.bulk_salary_structure_assignment.bulk_salary_structure_assignment import (
+	BulkSalaryStructureAssignment,
+)
 from hrms.payroll.doctype.payroll_entry.payroll_entry import (
 	PayrollEntry,
 	get_filtered_employees,
@@ -11,6 +14,11 @@ from hrms.payroll.doctype.salary_structure_assignment.salary_structure_assignmen
 	SalaryStructureAssignment,
 )
 
+from custom_hr.services.payroll_access import (
+	employee_matches_payroll_scope,
+	require_company_payroll_scope,
+	require_employee_payroll_scope,
+)
 from custom_hr.services.payroll_penalties import bpjs_values, overtime_component_amounts
 from custom_hr.services.pph21_ter import TER_FORMULA_KEYS, pph21_ter_values
 from custom_hr.services.salary_structure_scope import (
@@ -202,6 +210,7 @@ class CustomPayrollEntry(PayrollEntry):
 
 	@frappe.whitelist()
 	def fill_employee_details(self):
+		require_company_payroll_scope(self.company)
 		filters = self.make_filters()
 		employees = get_employee_list_with_global_structures(
 			filters=filters, as_dict=True, ignore_match_conditions=True
@@ -263,6 +272,8 @@ def payroll_entry_employee_query(
 	filters = frappe._dict(filters)
 	if not filters.payroll_frequency:
 		frappe.throw(_("Select Payroll Frequency."))
+	if filters.company:
+		require_company_payroll_scope(filters.company)
 
 	employee_list = get_employee_list_with_global_structures(
 		filters,
@@ -274,3 +285,23 @@ def payroll_entry_employee_query(
 		offset=start,
 	)
 	return employee_list
+
+
+class CustomBulkSalaryStructureAssignment(BulkSalaryStructureAssignment):
+	"""Keep Bulk Salary Structure Assignment strictly within the user's PH/Outlet payroll scope."""
+
+	@frappe.whitelist()
+	def get_employees(self, advanced_filters: list) -> list:
+		if self.company:
+			require_company_payroll_scope(self.company)
+		rows = super().get_employees(advanced_filters)
+		return [r for r in rows if employee_matches_payroll_scope(r.get("employee"), company=self.company)]
+
+	@frappe.whitelist(methods=["POST"])
+	def bulk_assign_structure(self, employees: list) -> None:
+		if self.company:
+			require_company_payroll_scope(self.company)
+		for row in employees or []:
+			emp = row.get("employee") if isinstance(row, dict) else row
+			require_employee_payroll_scope(emp, company=self.company)
+		return super().bulk_assign_structure(employees)

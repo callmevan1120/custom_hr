@@ -21,6 +21,7 @@ from openpyxl import load_workbook
 from openpyxl.utils import column_index_from_string, get_column_letter
 
 from custom_hr.api.payroll_input import period_bounds
+from custom_hr.services.payroll_access import company_matches_payroll_scope
 
 TOLERANCE = 1  # rupiah: the sheet rounds some amounts
 HEADER_ROWS = 20  # the key header is searched in this many top rows
@@ -478,12 +479,16 @@ def _resolve_entries(payroll_entry: str | None = None, month: str | None = None)
 		frappe.throw(_("Pilih Payroll Entry atau Periode terlebih dahulu."))
 	_require_period_match_permission()
 	start, end = period_bounds(month)
-	entry_rows = frappe.get_all(
-		"Payroll Entry",
-		filters={"docstatus": 1, "start_date": start, "end_date": end},
-		fields=["name", "company", "status"],
-		order_by="company asc, creation asc",
-	)
+	entry_rows = [
+		row
+		for row in frappe.get_all(
+			"Payroll Entry",
+			filters={"docstatus": 1, "start_date": start, "end_date": end},
+			fields=["name", "company", "status"],
+			order_by="company asc, creation asc",
+		)
+		if company_matches_payroll_scope(row.company)
+	]
 	if not entry_rows:
 		frappe.throw(_("Belum ada Payroll Entry yang disubmit untuk periode {0}.").format(month))
 	for row in entry_rows:

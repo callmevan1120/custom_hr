@@ -48,7 +48,14 @@ class PayrollPeriodInput {
 		this.default_month = periods[1].value; // set_value lands after the first refresh
 		add("month", { label: __("Periode"), fieldtype: "Select", options: periods, default: periods[1].value, change: () => this.refresh() });
 		this.controls.month.set_value(periods[1].value);
-		add("company", { label: __("Company"), fieldtype: "Link", options: "Company", placeholder: __("Semua Company"), change: () => this.refresh() });
+		add("company", {
+			label: __("Company"),
+			fieldtype: "Link",
+			options: "Company",
+			placeholder: __("Semua Company"),
+			get_query: () => ({ query: "custom_hr.services.payroll_access.payroll_company_query" }),
+			change: () => this.refresh(),
+		});
 		add("search", { label: __("Cari"), fieldtype: "Data", placeholder: __("Nama atau ID karyawan") });
 		this.controls.search.$input.on("input", frappe.utils.debounce(() => this.refresh(), 450));
 	}
