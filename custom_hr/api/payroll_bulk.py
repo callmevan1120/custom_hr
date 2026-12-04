@@ -174,7 +174,7 @@ def get_preflight(month: str) -> dict:
 		else set(active_companies)
 	)
 	cost_center_by_company = {
-		c.name: c.cost_cente
+		c.name: c.cost_center
 		for c in frappe.get_all("Company", filters={"name": ["in", active_companies or [""]]}, fields=["name", "cost_center"])
 	}
 	company_issues = []

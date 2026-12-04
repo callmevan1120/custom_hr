@@ -44,6 +44,7 @@ export class FileAttachment {
 					fieldname: fieldName,
 				})
 			}
+			reader.onerror = (error) => reject(error)
 			reader.readAsDataURL(this.fileObj)
 		})
 	}

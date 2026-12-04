@@ -66,6 +66,9 @@
 			>
 				{{ __("Capture Manually") }}
 			</Button>
+			<Button v-if="modelLoadFailed" variant="outline" class="w-full py-4" @click="initCamera">
+				{{ __("Try Again") }}
+			</Button>
 			<Button
 				v-if="fallbackNeeded"
 				variant="outline"
@@ -133,6 +136,7 @@ const fileInput = ref(null)
 
 const cameraActive = ref(false)
 const fallbackNeeded = ref(false)
+const modelLoadFailed = ref(false)
 const faceDetected = ref(false)
 const capturing = ref(false)
 const lastSamplePhoto = ref(null)
@@ -144,6 +148,7 @@ const samplesPhoto = ref(null)
 let cameraStream = null
 let detectionTimer = null
 let sampleTimer = null
+let permissionTimer = null
 let cameraGeneration = 0
 let disposed = false
 
@@ -191,6 +196,10 @@ function setStatus(text, kind = "info") {
 
 function stopCamera() {
 	cameraGeneration++
+	if (permissionTimer) {
+		clearTimeout(permissionTimer)
+		permissionTimer = null
+	}
 	if (sampleTimer) {
 		clearTimeout(sampleTimer)
 		sampleTimer = null
@@ -235,8 +244,26 @@ function cameraErrorText(error) {
 async function startCamera(attempt = 1, generation = ++cameraGeneration) {
 	if (cameraActive.value || disposed || generation !== cameraGeneration) return
 
+	if (permissionTimer) {
+		clearTimeout(permissionTimer)
+		permissionTimer = null
+	}
+	// An unanswered permission prompt never rejects: offer phone camera fallback after 6s
+	let settled = false
+	permissionTimer = setTimeout(() => {
+		if (!settled && !disposed && generation === cameraGeneration && !cameraActive.value && !fallbackNeeded.value) {
+			fallbackNeeded.value = true
+			setStatus(__("Kamera terlalu lama merespons. Silakan ambil foto dengan kamera HP."), "warn")
+		}
+	}, 6000)
+
 	try {
 		const stream = await navigator.mediaDevices.getUserMedia({ video: CAMERA_ATTEMPTS[attempt - 1], audio: false })
+		settled = true
+		if (permissionTimer) {
+			clearTimeout(permissionTimer)
+			permissionTimer = null
+		}
 		if (disposed || generation !== cameraGeneration || !videoEl.value) {
 			stream.getTracks().forEach((track) => track.stop())
 			return
@@ -253,6 +280,11 @@ async function startCamera(attempt = 1, generation = ++cameraGeneration) {
 		setStatus(currentPrompt.value, "info")
 		startDetectionLoop()
 	} catch (error) {
+		settled = true
+		if (permissionTimer) {
+			clearTimeout(permissionTimer)
+			permissionTimer = null
+		}
 		if (disposed || generation !== cameraGeneration) return
 		const errorName = error?.name || ""
 		const permissionDenied = ["NotAllowedError", "SecurityError"].includes(errorName)
@@ -498,12 +530,15 @@ function resetCapture() {
 	}
 }
 
-onMounted(async () => {
+async function initCamera() {
+	modelLoadFailed.value = false
+	fallbackNeeded.value = false
 	setStatus(__("Loading face models..."), "info")
 	try {
 		await loadFaceModels()
 	} catch (error) {
 		if (!disposed) {
+			modelLoadFailed.value = true
 			setStatus(__("Failed to load face models. Please check your connection."), "error")
 		}
 		return
@@ -517,7 +552,9 @@ onMounted(async () => {
 	}
 
 	await startCamera()
-})
+}
+
+onMounted(initCamera)
 
 onBeforeUnmount(() => {
 	disposed = true

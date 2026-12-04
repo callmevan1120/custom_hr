@@ -181,3 +181,29 @@ test("when a live detection tick rejects or times out, it triggers CPU backend f
 		assert.equal(fallbacks, 1)
 	} finally { uiErr.unmount() }
 })
+
+test("an unanswered camera permission prompt offers the phone camera fallback after timeout", async () => {
+	let scheduled = null
+	const ui = mount({
+		navigator: { mediaDevices: { getUserMedia: () => new Promise(() => {}) } },
+		setTimeout: (fn) => { scheduled = fn; return 99 },
+		clearTimeout: () => { scheduled = null },
+	}); try {
+		await flush()
+		assert.equal(typeof scheduled, "function")
+		scheduled()
+		await flush()
+		assert.match(ui.text(), /Take Photo/)
+		assert.match(ui.text(), /terlalu lama merespons/)
+	} finally { ui.unmount() }
+})
+
+test("a failed face model load displays a Try Again button instead of leaving a dead screen", async () => {
+	const ui = mount({}, {
+		face: { loadFaceModels: async () => { throw new Error("network down") } },
+	}); try {
+		await flush()
+		assert.match(ui.text(), /Failed to load face models/)
+		assert.match(ui.text(), /Try Again/)
+	} finally { ui.unmount() }
+})

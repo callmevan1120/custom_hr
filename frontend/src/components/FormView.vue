@@ -517,6 +517,7 @@ const handleFileDelete = async (fileObj) => {
 }
 
 async function uploadAllAttachments(documentType, documentName, attachments) {
+	if (!attachments?.length) return { failed: 0 }
 	isFileUploading.value = true
 
 	const uploadPromises = attachments.map((attachment) => {
@@ -528,11 +529,14 @@ async function uploadAllAttachments(documentType, documentName, attachments) {
 				if (props.id) {
 					fileAttachments.value.push(fileDoc)
 				}
+				return fileDoc
 			})
 	})
 
-	await Promise.allSettled(uploadPromises)
+	const results = await Promise.allSettled(uploadPromises)
 	isFileUploading.value = false
+	const failed = results.filter((r) => r.status === "rejected").length
+	return { failed }
 }
 
 // CRUD for doc
@@ -540,14 +544,24 @@ const docList = createListResource({
 	doctype: props.doctype,
 	insert: {
 		async onSuccess(data) {
-			toast({
-				title: __("Success"),
-				text: __("{0} created successfully!", [__(props.doctype)]),
-				icon: "check-circle",
-				position: "bottom-center",
-				iconClasses: "text-green-500",
-			})
-			await uploadAllAttachments(data.doctype, data.name, fileAttachments.value)
+			const { failed } = await uploadAllAttachments(data.doctype, data.name, fileAttachments.value)
+			if (failed) {
+				toast({
+					title: __("Error"),
+					text: __("Dokumen tersimpan, tetapi {0} lampiran gagal diunggah. Silakan unggah ulang pada halaman detail.", [failed]),
+					icon: "alert-circle",
+					position: "bottom-center",
+					iconClasses: "text-red-500",
+				})
+			} else {
+				toast({
+					title: __("Success"),
+					text: __("{0} created successfully!", [__(props.doctype)]),
+					icon: "check-circle",
+					position: "bottom-center",
+					iconClasses: "text-green-500",
+				})
+			}
 
 			router.replace({
 				name: `${props.doctype.replace(/\s+/g, "")}DetailView`,
