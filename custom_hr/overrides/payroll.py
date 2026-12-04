@@ -19,8 +19,53 @@ from custom_hr.services.salary_structure_scope import (
 )
 
 
+def _resolve_slip_company(doc) -> str | None:
+	"""Return the slip's owning company from Payroll Entry or Employee, never from a cross-company Salary Structure."""
+	if doc.get("payroll_entry"):
+		company = frappe.get_cached_value("Payroll Entry", doc.payroll_entry, "company")
+		if company:
+			return company
+	if doc.get("employee"):
+		company = frappe.get_cached_value("Employee", doc.employee, "company")
+		if company:
+			return company
+	return None
+
+
 class CustomSalarySlip(SalarySlip):
 	"""BPJS, PPh 21 TER, and dynamic Overtime Type components join formula evaluation."""
+
+	def before_validate(self):
+		if target_company := _resolve_slip_company(self):
+			self.company = target_company
+		if hasattr(super(), "before_validate"):
+			super().before_validate()
+
+	def get_emp_and_working_day_details(self):
+		# make_salary_slip uses get_mapped_doc(Salary Structure -> Salary Slip), which copies
+		# Salary Structure.company (e.g. PT. JUARA ROTI INDONESIA) onto cross-company slips.
+		expected_company = _resolve_slip_company(self) or self.get("company")
+		if expected_company:
+			self.company = expected_company
+		self._expected_slip_company = expected_company
+		self._preserve_letter_head = self.get("letter_head")
+		try:
+			return super().get_emp_and_working_day_details()
+		finally:
+			del self._expected_slip_company
+			del self._preserve_letter_head
+			if expected_company:
+				self.company = expected_company
+
+	def process_salary_structure(self, for_preview=0, lwp_days_corrected=None):
+		target_company = _resolve_slip_company(self) or getattr(self, "_expected_slip_company", None)
+		if target_company and self.company != target_company:
+			self.company = target_company
+			if hasattr(self, "_preserve_letter_head"):
+				self.letter_head = self._preserve_letter_head
+			else:
+				self.letter_head = frappe.get_cached_value("Company", target_company, "default_letter_head")
+		return super().process_salary_structure(for_preview=for_preview, lwp_days_corrected=lwp_days_corrected)
 
 	def add_structure_components(self, component_type):
 		super().add_structure_components(component_type)
@@ -187,6 +232,27 @@ class CustomPayrollEntry(PayrollEntry):
 		self.number_of_employees = len(self.employees)
 		self.update_employees_with_withheld_salaries()
 		return self.get_employees_with_unmarked_attendance()
+
+	@frappe.whitelist()
+	def has_bank_entries(self):
+		res = super().has_bank_entries()
+		if not res.get("has_bank_entries") and self.name:
+			has_ic = frappe.db.sql(
+				"""
+				SELECT 1
+				FROM `tabJournal Entry Account` jea
+				JOIN `tabJournal Entry` je ON je.name = jea.parent
+				WHERE jea.reference_type = 'Payroll Entry'
+					AND jea.reference_name = %s
+					AND je.voucher_type = 'Inter Company Journal Entry'
+					AND je.docstatus < 2
+				LIMIT 1
+				""",
+				(self.name,),
+			)
+			if has_ic:
+				res["has_bank_entries"] = True
+		return res
 
 
 @frappe.whitelist()

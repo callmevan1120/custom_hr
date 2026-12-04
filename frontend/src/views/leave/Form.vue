@@ -9,6 +9,7 @@
 				:fields="formFields.data"
 				:id="props.id"
 				:showAttachmentView="true"
+				:requireAttachment="true"
 				@validateForm="validateForm"
 			/>
 		</ion-content>
@@ -79,6 +80,7 @@ const formFields = createResource({
 			// izin per jam: its times show only once an hourly leave type is picked (setHourly)
 			if (field.fieldname === "izin_per_jam") field.hidden = true
 			if (HOURLY_FIELDS.includes(field.fieldname)) field.hidden = true
+			if (field.fieldname === "description") field.reqd = 1
 			if (field.fieldname === "leave_balance" && !isLeaveBalanceVisible()) field.hidden = true
 
 			return field

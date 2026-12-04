@@ -57,3 +57,20 @@ test("mobile app leave balance views and fetches obey HR Settings show_leave_bal
 	assert.match(leavesData, /if \(settings\.data\?\.show_leave_balance_in_mobile_app\) leaveBalance\.reload\(\)/)
 	assert.match(leavesData, /url: "hrms\.api\.get_leave_balance_map",\s*auto: false/)
 })
+
+const fileUploader = await fs.readFile(new URL("../src/components/FileUploaderView.vue", import.meta.url), "utf8")
+const composables = await fs.readFile(new URL("../src/composables/index.js", import.meta.url), "utf8")
+
+test("leave form requires both reason (description) and attachment before submission", () => {
+	assert.match(source, /if \(field\.fieldname === "description"\) field\.reqd = 1/)
+	assert.match(source, /:requireAttachment="true"/)
+	assert.match(formView, /if \(props\.requireAttachment && !fileAttachments\.value\.length\)/)
+	assert.match(formView, /typeof val === "string" \? !val\.trim\(\) : !val/)
+	assert.match(fileUploader, /props\.required \? `after:content-\['_\*'\] after:text-red-600` : ''/)
+})
+
+test("FormView waits for attachment uploads before confirming success and surfaces upload failures", () => {
+	assert.match(formView, /const \{ failed \} = await uploadAllAttachments\(data\.doctype, data\.name, fileAttachments\.value\)/)
+	assert.match(formView, /if \(failed\) \{[\s\S]*?lampiran gagal diunggah/)
+	assert.match(composables, /reader\.onerror = \(error\) => reject\(error\)/)
+})

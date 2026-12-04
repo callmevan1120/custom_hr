@@ -317,5 +317,16 @@
   "property_type": "Check",
   "value": "0",
   "module": "HRM"
+ },
+ {
+  "doctype": "Property Setter",
+  "name": "Leave Application-description-reqd",
+  "doctype_or_field": "DocField",
+  "doc_type": "Leave Application",
+  "field_name": "description",
+  "property": "reqd",
+  "property_type": "Check",
+  "value": "1",
+  "module": "HRM"
  }
 ]

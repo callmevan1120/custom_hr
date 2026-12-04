@@ -127,6 +127,7 @@
 							<FileUploaderView
 								v-else-if="showAttachmentView && index === 0"
 								v-model="fileAttachments"
+								:required="props.requireAttachment"
 								@handleFileSelect="handleFileSelect"
 								@handleFileDelete="handleFileDelete"
 							/>
@@ -166,6 +167,7 @@
 					<FileUploaderView
 						v-else-if="showAttachmentView"
 						v-model="fileAttachments"
+						:required="props.requireAttachment"
 						@handleFileSelect="handleFileSelect"
 						@handleFileDelete="handleFileDelete"
 					/>
@@ -376,6 +378,11 @@ const props = defineProps({
 		required: false,
 		default: false,
 	},
+	requireAttachment: {
+		type: Boolean,
+		required: false,
+		default: false,
+	},
 	showFormButton: {
 		type: Boolean,
 		required: false,
@@ -510,6 +517,7 @@ const handleFileDelete = async (fileObj) => {
 }
 
 async function uploadAllAttachments(documentType, documentName, attachments) {
+	if (!attachments?.length) return { failed: 0 }
 	isFileUploading.value = true
 
 	const uploadPromises = attachments.map((attachment) => {
@@ -521,11 +529,14 @@ async function uploadAllAttachments(documentType, documentName, attachments) {
 				if (props.id) {
 					fileAttachments.value.push(fileDoc)
 				}
+				return fileDoc
 			})
 	})
 
-	await Promise.allSettled(uploadPromises)
+	const results = await Promise.allSettled(uploadPromises)
 	isFileUploading.value = false
+	const failed = results.filter((r) => r.status === "rejected").length
+	return { failed }
 }
 
 // CRUD for doc
@@ -533,14 +544,24 @@ const docList = createListResource({
 	doctype: props.doctype,
 	insert: {
 		async onSuccess(data) {
-			toast({
-				title: __("Success"),
-				text: __("{0} created successfully!", [__(props.doctype)]),
-				icon: "check-circle",
-				position: "bottom-center",
-				iconClasses: "text-green-500",
-			})
-			await uploadAllAttachments(data.doctype, data.name, fileAttachments.value)
+			const { failed } = await uploadAllAttachments(data.doctype, data.name, fileAttachments.value)
+			if (failed) {
+				toast({
+					title: __("Error"),
+					text: __("Dokumen tersimpan, tetapi {0} lampiran gagal diunggah. Silakan unggah ulang pada halaman detail.", [failed]),
+					icon: "alert-circle",
+					position: "bottom-center",
+					iconClasses: "text-red-500",
+				})
+			} else {
+				toast({
+					title: __("Success"),
+					text: __("{0} created successfully!", [__(props.doctype)]),
+					icon: "check-circle",
+					position: "bottom-center",
+					iconClasses: "text-green-500",
+				})
+			}
 
 			router.replace({
 				name: `${props.doctype.replace(/\s+/g, "")}DetailView`,
@@ -655,11 +676,16 @@ function handleDocInsert() {
 
 function validateMandatoryFields() {
 	const errorFields = props.fields
-		.filter(
-			(field) =>
-				field.reqd && !field.hidden && !formModel.value[field.fieldname]
-		)
-		.map((field) => field.label)
+		.filter((field) => {
+			if (!field.reqd || field.hidden) return false
+			const val = formModel.value[field.fieldname]
+			return typeof val === "string" ? !val.trim() : !val
+		})
+		.map((field) => __(field.label))
+
+	if (props.requireAttachment && !fileAttachments.value.length) {
+		errorFields.push(__("Attachments"))
+	}
 
 	if (errorFields.length) {
 		formErrorMessage.value = `${errorFields.join(", ")} ${
@@ -712,6 +738,7 @@ function submitOrCancelForm() {
 
 	if (formModel.value.docstatus === 0) {
 		emit("validateForm")
+		if (!validateMandatoryFields()) return
 		showSubmitDialog.value = true
 	} else if (formModel.value.docstatus === 1) {
 		showCancelDialog.value = true

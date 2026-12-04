@@ -66,6 +66,9 @@
 			>
 				{{ __("Capture Manually") }}
 			</Button>
+			<Button v-if="modelLoadFailed" variant="outline" class="w-full py-4" @click="initCamera">
+				{{ __("Try Again") }}
+			</Button>
 			<Button
 				v-if="fallbackNeeded"
 				variant="outline"
@@ -100,10 +103,12 @@ import { Button } from "frappe-ui"
 import { detectSingleFace } from "@vladmandic/face-api"
 
 import {
+	LIVE_DETECTION_TIMEOUT_MS,
 	detectFace,
 	detectorOptions,
 	ensureLiveBackend,
 	faceImage,
+	fallbackToCpuBackend,
 	loadFaceModels,
 	mirroredPhoto,
 	snapshotCanvas,
@@ -131,6 +136,7 @@ const fileInput = ref(null)
 
 const cameraActive = ref(false)
 const fallbackNeeded = ref(false)
+const modelLoadFailed = ref(false)
 const faceDetected = ref(false)
 const capturing = ref(false)
 const lastSamplePhoto = ref(null)
@@ -142,6 +148,7 @@ const samplesPhoto = ref(null)
 let cameraStream = null
 let detectionTimer = null
 let sampleTimer = null
+let permissionTimer = null
 let cameraGeneration = 0
 let disposed = false
 
@@ -189,6 +196,10 @@ function setStatus(text, kind = "info") {
 
 function stopCamera() {
 	cameraGeneration++
+	if (permissionTimer) {
+		clearTimeout(permissionTimer)
+		permissionTimer = null
+	}
 	if (sampleTimer) {
 		clearTimeout(sampleTimer)
 		sampleTimer = null
@@ -233,8 +244,26 @@ function cameraErrorText(error) {
 async function startCamera(attempt = 1, generation = ++cameraGeneration) {
 	if (cameraActive.value || disposed || generation !== cameraGeneration) return
 
+	if (permissionTimer) {
+		clearTimeout(permissionTimer)
+		permissionTimer = null
+	}
+	// An unanswered permission prompt never rejects: offer phone camera fallback after 6s
+	let settled = false
+	permissionTimer = setTimeout(() => {
+		if (!settled && !disposed && generation === cameraGeneration && !cameraActive.value && !fallbackNeeded.value) {
+			fallbackNeeded.value = true
+			setStatus(__("Kamera terlalu lama merespons. Silakan ambil foto dengan kamera HP."), "warn")
+		}
+	}, 6000)
+
 	try {
 		const stream = await navigator.mediaDevices.getUserMedia({ video: CAMERA_ATTEMPTS[attempt - 1], audio: false })
+		settled = true
+		if (permissionTimer) {
+			clearTimeout(permissionTimer)
+			permissionTimer = null
+		}
 		if (disposed || generation !== cameraGeneration || !videoEl.value) {
 			stream.getTracks().forEach((track) => track.stop())
 			return
@@ -251,6 +280,11 @@ async function startCamera(attempt = 1, generation = ++cameraGeneration) {
 		setStatus(currentPrompt.value, "info")
 		startDetectionLoop()
 	} catch (error) {
+		settled = true
+		if (permissionTimer) {
+			clearTimeout(permissionTimer)
+			permissionTimer = null
+		}
 		if (disposed || generation !== cameraGeneration) return
 		const errorName = error?.name || ""
 		const permissionDenied = ["NotAllowedError", "SecurityError"].includes(errorName)
@@ -285,13 +319,19 @@ function startDetectionLoop() {
 	let detecting = false
 	detectionTimer = setInterval(async () => {
 		if (detecting || !videoEl.value || !cameraActive.value || capturing.value) return
+		if (videoEl.value.videoWidth === 0 || videoEl.value.readyState === 0) return
 		let detection = null
+		let frame = videoEl.value
 		detecting = true
 		try {
 			await ensureLiveBackend()
-			detection = await withTimeout(detectSingleFace(videoEl.value, detectorOptions()))
+			if (videoEl.value.videoWidth > 0) {
+				frame = snapshotCanvas(videoEl.value, 320)
+			}
+			detection = await withTimeout(detectSingleFace(frame, detectorOptions()), LIVE_DETECTION_TIMEOUT_MS)
 			faceDetected.value = Boolean(detection)
 		} catch (error) {
+			await fallbackToCpuBackend?.()
 			faceDetected.value = false
 			steadyTicks = 0
 			return
@@ -299,7 +339,7 @@ function startDetectionLoop() {
 			detecting = false
 		}
 		try {
-			drawBox(detection)
+			drawBox(detection, frame?.width || videoEl.value.videoWidth, frame?.height || videoEl.value.videoHeight)
 		} catch (error) {
 			// never let an overlay drawing error disable the capture button
 		}
@@ -324,13 +364,16 @@ function startDetectionLoop() {
 	}, 500)
 }
 
-function drawBox(detection) {
+function drawBox(detection, sourceWidth, sourceHeight) {
 	const canvas = overlayEl.value
 	const video = videoEl.value
-	if (!canvas || !video || !video.videoWidth) return
+	const srcWidth = sourceWidth || video?.videoWidth
+	const srcHeight = sourceHeight || video?.videoHeight
+	if (!canvas || !video || !srcWidth || !srcHeight) return
 
 	const displayWidth = video.clientWidth
 	const displayHeight = video.clientHeight
+	if (!displayWidth || !displayHeight) return
 	canvas.width = displayWidth
 	canvas.height = displayHeight
 
@@ -342,11 +385,18 @@ function drawBox(detection) {
 	// pipeline nests it under `.detection`; support both shapes
 	const box = detection.detection?.box || detection.box
 	if (!box) return
-	const scaleX = displayWidth / video.videoWidth
-	const scaleY = displayHeight / video.videoHeight
+	// match video's `object-cover` scaling so the green box lines up on all aspect ratios
+	const scale = Math.max(displayWidth / srcWidth, displayHeight / srcHeight)
+	const offsetX = (displayWidth - srcWidth * scale) / 2
+	const offsetY = (displayHeight - srcHeight * scale) / 2
 	context.strokeStyle = "#22c55e"
 	context.lineWidth = 3
-	context.strokeRect(box.x * scaleX, box.y * scaleY, box.width * scaleX, box.height * scaleY)
+	context.strokeRect(
+		box.x * scale + offsetX,
+		box.y * scale + offsetY,
+		box.width * scale,
+		box.height * scale
+	)
 }
 
 async function captureSample() {
@@ -480,12 +530,15 @@ function resetCapture() {
 	}
 }
 
-onMounted(async () => {
+async function initCamera() {
+	modelLoadFailed.value = false
+	fallbackNeeded.value = false
 	setStatus(__("Loading face models..."), "info")
 	try {
 		await loadFaceModels()
 	} catch (error) {
 		if (!disposed) {
+			modelLoadFailed.value = true
 			setStatus(__("Failed to load face models. Please check your connection."), "error")
 		}
 		return
@@ -499,7 +552,9 @@ onMounted(async () => {
 	}
 
 	await startCamera()
-})
+}
+
+onMounted(initCamera)
 
 onBeforeUnmount(() => {
 	disposed = true

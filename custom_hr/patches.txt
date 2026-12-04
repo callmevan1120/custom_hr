@@ -40,3 +40,4 @@ custom_hr.patches.add_salary_component_excel_lock
 custom_hr.patches.add_business_trip_sidebar_links
 custom_hr.patches.add_payroll_bpjs_report_link
 custom_hr.patches.migrate_department_shift_locations
+custom_hr.patches.add_thr_component_and_sidebar_link

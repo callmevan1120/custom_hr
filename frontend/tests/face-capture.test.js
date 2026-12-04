@@ -35,7 +35,7 @@ function mount(globals = {}, { face = {}, props = {} } = {}) {
 		__mocks: {
 			"frappe-ui": { Button },
 			"@vladmandic/face-api": { detectSingleFace: () => new Promise((resolve) => pending.push(resolve)) },
-			"@/utils/face": { loadFaceModels: async () => {}, detectorOptions: () => ({}), ensureLiveBackend: async () => {}, withTimeout: (p) => p,
+			"@/utils/face": { loadFaceModels: async () => {}, detectorOptions: () => ({}), ensureLiveBackend: async () => {}, fallbackToCpuBackend: async () => {}, LIVE_DETECTION_TIMEOUT_MS: 5000, withTimeout: (p) => p,
 				detectFace: async () => null, snapshotCanvas: () => ({ toDataURL: () => "data:image/jpeg;base64,photo" }), mirroredPhoto: () => "data:image/jpeg;base64,photo", faceImage: async () => "", ...face },
 		},
 	})
@@ -164,5 +164,46 @@ test("a slow detection is never stacked: the next one waits until it answers", a
 		ui.pending[0](null); await flush()
 		ui.tick(); await flush()
 		assert.equal(ui.pending.length, 2)
+	} finally { ui.unmount() }
+})
+
+test("when a live detection tick rejects or times out, it triggers CPU backend fallback", async () => {
+	let fallbacks = 0
+	const uiErr = mount({}, {
+		face: {
+			withTimeout: () => Promise.reject(new Error("Face detection timed out")),
+			fallbackToCpuBackend: async () => { fallbacks++ },
+		},
+	}); try {
+		await flush()
+		await uiErr.tick()
+		await flush()
+		assert.equal(fallbacks, 1)
+	} finally { uiErr.unmount() }
+})
+
+test("an unanswered camera permission prompt offers the phone camera fallback after timeout", async () => {
+	let scheduled = null
+	const ui = mount({
+		navigator: { mediaDevices: { getUserMedia: () => new Promise(() => {}) } },
+		setTimeout: (fn) => { scheduled = fn; return 99 },
+		clearTimeout: () => { scheduled = null },
+	}); try {
+		await flush()
+		assert.equal(typeof scheduled, "function")
+		scheduled()
+		await flush()
+		assert.match(ui.text(), /Take Photo/)
+		assert.match(ui.text(), /terlalu lama merespons/)
+	} finally { ui.unmount() }
+})
+
+test("a failed face model load displays a Try Again button instead of leaving a dead screen", async () => {
+	const ui = mount({}, {
+		face: { loadFaceModels: async () => { throw new Error("network down") } },
+	}); try {
+		await flush()
+		assert.match(ui.text(), /Failed to load face models/)
+		assert.match(ui.text(), /Try Again/)
 	} finally { ui.unmount() }
 })
