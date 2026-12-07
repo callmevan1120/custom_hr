@@ -150,7 +150,8 @@ class TestAttendanceCalculation(TestCase):
 		self.policy(allow_overtime=1, overtime_type="Type", working_hours_threshold_for_absent=10)
 		values = service.calculate_session_attendance(self.entry, finalize_missing=True, now="2026-10-16 00:00:00")
 		self.assertEqual(values.status, "Present")
-		self.assertEqual(values.working_hours, 8)
+		self.assertEqual(values.working_hours, 1.0)
+		self.assertEqual(values.working_duration, "1 hr")
 		self.assertEqual(values.working_hours_source, "Locked Shift Allocation")
 		self.assertEqual(values.missing_checkout, 1)
 		self.assertEqual(values.late_entry, 1)
@@ -159,6 +160,19 @@ class TestAttendanceCalculation(TestCase):
 		self.assertIsNone(values.source_checkout)
 		self.assertIsNone(values.overtime_type)
 		self.assertEqual(values.actual_overtime_duration, 0)
+
+	def test_missing_out_early_in_starts_at_shift_start_and_in_after_shift_end_is_zero(self):
+		self.entry.time = "2026-10-15 04:30:00"
+		early_in = service.calculate_session_attendance(self.entry, finalize_missing=True, now="2026-10-16 00:00:00")
+		self.assertEqual(early_in.status, "Present")
+		self.assertEqual(early_in.working_hours, 8.0)
+		self.assertEqual(early_in.working_duration, "8 hr")
+
+		self.entry.time = "2026-10-15 14:00:00"
+		after_end = service.calculate_session_attendance(self.entry, finalize_missing=True, now="2026-10-16 00:00:00")
+		self.assertEqual(after_end.status, "Present")
+		self.assertEqual(after_end.working_hours, 0.0)
+		self.assertEqual(after_end.working_duration, "")
 
 	def test_invalid_or_incomplete_snapshot_never_falls_back_to_master(self):
 		for changes in ({"standard_working_hours": 99}, {"holiday_source": "Employee"}, {"late_entry_grace_period": -1}):
@@ -394,7 +408,7 @@ class TestSessionPersistence(TestCase):
 		self.run_session(finalize_missing=True)
 		values = self.writer.call_args.args[0]
 		self.assertIsNone(values["out_time"])
-		self.assertEqual(values["working_hours"], 8)
+		self.assertEqual(values["working_hours"], 7.93)
 		self.assertEqual(values["working_hours_source"], "Locked Shift Allocation")
 		self.db_write.assert_called_once_with("Employee Checkin", self.entry.name, "attendance", "ATT-CREATED", update_modified=False)
 

@@ -81,3 +81,26 @@ class TestAttendanceDuration(unittest.TestCase):
 		doc = attendance(late_entry=1, in_time="2026-10-26 09:05:00", shift=None)
 		svc.fill_durations(doc)
 		self.assertEqual(doc.late_entry_duration, "")
+
+	def test_missing_checkout_working_hours_clamps_to_shift_window(self):
+		start, end = "2026-12-04 08:30:00", "2026-12-04 18:00:00"
+		# Early IN still starts counting at shift_start
+		self.assertEqual(svc.missing_checkout_working_hours("2026-12-04 08:05:00", start, end), 9.5)
+		# On-time IN gets full shift duration
+		self.assertEqual(svc.missing_checkout_working_hours("2026-12-04 08:30:00", start, end), 9.5)
+		# Late IN counts only from in_time to shift_end (14:36:32..18:00:00 = 3 hr 23 min 28 sec)
+		late_hours = svc.missing_checkout_working_hours("2026-12-04 14:36:32", start, end)
+		self.assertEqual(late_hours, 3.39)
+		self.assertEqual(svc.format_duration(round(late_hours * 60)), "3 hr 23 min")
+		# IN at or after shift_end yields 0
+		self.assertEqual(svc.missing_checkout_working_hours("2026-12-04 18:00:00", start, end), 0.0)
+		self.assertEqual(svc.missing_checkout_working_hours("2026-12-04 18:45:00", start, end), 0.0)
+		# Overnight shift
+		self.assertEqual(
+			svc.missing_checkout_working_hours("2026-12-04 23:00:00", "2026-12-04 22:00:00", "2026-12-05 06:00:00"),
+			7.0,
+		)
+		self.assertEqual(
+			svc.missing_checkout_working_hours("2026-12-05 01:30:00", "2026-12-04 22:00:00", "2026-12-05 06:00:00"),
+			4.5,
+		)

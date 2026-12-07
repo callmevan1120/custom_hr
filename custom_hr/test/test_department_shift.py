@@ -336,11 +336,22 @@ class TestMissingCheckoutIsPresent(unittest.TestCase):
 	def attendance(self, logs, absent=4, half=2):
 		return self.shift.get_attendance(logs, absent, half)
 
-	def test_lone_in_after_the_deadline_is_present_with_standard_hours(self):
+	def test_lone_in_after_the_deadline_is_present_with_hours_until_shift_end(self):
 		status, hours, late, early, in_time, out_time = self.attendance([self.log("IN", 6, 5)])
-		self.assertEqual((status, hours, late, early), ("Present", 9.0, False, False))
+		self.assertEqual((status, hours, late, early), ("Present", 8.92, False, False))
 		self.assertEqual(in_time, datetime(2026, 11, 9, 6, 5))
 		self.assertIsNone(out_time)
+
+	def test_lone_in_early_starts_at_shift_start_and_late_in_trims_to_shift_end(self):
+		# Early IN (05:45 on 06:00-15:00) still caps at full 9h shift window
+		status, hours, late, early, _in, out_time = self.attendance([self.log("IN", 5, 45)])
+		self.assertEqual((status, hours, late, early, out_time), ("Present", 9.0, False, False, None))
+		# Late IN (12:30 on 06:00-15:00) counts only 2.5h until 15:00
+		status, hours, late, early, _in, out_time = self.attendance([self.log("IN", 12, 30)])
+		self.assertEqual((status, hours, late, early, out_time), ("Present", 2.5, True, False, None))
+		# IN after shift_end (16:00 on 06:00-15:00) yields 0h
+		status, hours, late, early, _in, out_time = self.attendance([self.log("IN", 16, 0)])
+		self.assertEqual((status, hours, late, early, out_time), ("Present", 0.0, True, False, None))
 
 	def test_late_entry_is_marked_by_the_grace_period(self):
 		self.assertTrue(self.attendance([self.log("IN", 6, 20)])[2])

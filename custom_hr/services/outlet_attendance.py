@@ -15,7 +15,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, get_datetime, getdate
 
-from custom_hr.services.attendance_duration import format_duration
+from custom_hr.services.attendance_duration import format_duration, missing_checkout_working_hours
 from custom_hr.services.outlet_checkin import (
 	LOCKED_FIELDS,
 	OUT_COPY_FIELDS,
@@ -106,7 +106,7 @@ def calculate_session_attendance(
 			_fail(_("IN-only belum boleh difinalkan sebelum batas OUT terlewati."))
 		if policy.get("missing_checkout_status") != "Present" or policy.get("missing_checkout_hours_source") != "Locked Shift Allocation":
 			_fail(_("Kebijakan Tidak OUT pada snapshot belum didukung."))
-		working_hours = float(policy["standard_working_hours"])
+		working_hours = missing_checkout_working_hours(in_time, entry.shift_start, entry.shift_end)
 	late = False if trip else bool(policy["enable_late_entry_marking"] and in_time > get_datetime(entry.shift_start) + timedelta(minutes=policy["late_entry_grace_period"]))
 	early = False if trip else bool(out_time and policy["enable_early_exit_marking"] and out_time < get_datetime(entry.shift_end) - timedelta(minutes=policy["early_exit_grace_period"]))
 	divisor = 2 if half_holiday else 1
