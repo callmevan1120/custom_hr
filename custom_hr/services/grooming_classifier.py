@@ -8,8 +8,8 @@ import numpy as np
 from frappe.utils import cint, flt
 from PIL import Image, ImageOps
 
-MODEL_FILENAME = "lima2_yolo11n.onnx"
-INPUT_SIZE = 416
+MODEL_FILENAME = "lima3_yolo11n_640.onnx"
+INPUT_SIZE = 640
 CLASSES = ("topi", "celemek", "crocs", "sepatu", "jeans")
 
 # Steps inspected for upper-body items (hat and apron) vs lower-body steps.
@@ -70,25 +70,55 @@ def get_grooming_settings() -> dict:
 	return settings
 
 
-def _letterbox_with_geometry(image_bytes: bytes, size: int = INPUT_SIZE) -> tuple[np.ndarray, int, int, int, int]:
+def _letterbox_image(img: Image.Image, size: int = INPUT_SIZE) -> tuple[np.ndarray, int, int, int, int]:
+	width, height = img.size
+	scale = min(size / width, size / height)
+	new_w, new_h = max(1, round(width * scale)), max(1, round(height * scale))
+	pad_x, pad_y = (size - new_w) // 2, (size - new_h) // 2
+	resized = img.resize((new_w, new_h), Image.Resampling.BILINEAR)
+	canvas = Image.new("RGB", (size, size), (114, 114, 114))
+	canvas.paste(resized, (pad_x, pad_y))
+	arr = np.asarray(canvas, dtype=np.float32) / 255.0
+	return np.transpose(arr, (2, 0, 1))[None, ...], new_w, new_h, pad_x, pad_y
+
+
+def _letterbox_with_geometry(
+	image_bytes: bytes,
+	size: int = INPUT_SIZE,
+	transpose: Image.Transpose | None = None,
+) -> tuple[np.ndarray, int, int, int, int]:
 	"""Decode image bytes into a CHW float32 tensor [1, 3, size, size] plus letterbox pixel geometry."""
 	with Image.open(io.BytesIO(image_bytes)) as img:
 		img = ImageOps.exif_transpose(img).convert("RGB")
-		width, height = img.size
-		scale = min(size / width, size / height)
-		new_w, new_h = max(1, round(width * scale)), max(1, round(height * scale))
-		pad_x, pad_y = (size - new_w) // 2, (size - new_h) // 2
-		resized = img.resize((new_w, new_h), Image.Resampling.BILINEAR)
-		canvas = Image.new("RGB", (size, size), (114, 114, 114))
-		canvas.paste(resized, (pad_x, pad_y))
-	arr = np.asarray(canvas, dtype=np.float32) / 255.0
-	return np.transpose(arr, (2, 0, 1))[None, ...], new_w, new_h, pad_x, pad_y
+		if transpose is not None:
+			img = img.transpose(transpose)
+		return _letterbox_image(img, size)
 
 
 def letterbox_image(image_bytes: bytes, size: int = INPUT_SIZE) -> np.ndarray:
 	"""Decode image bytes and fit into a gray-padded square CHW float32 tensor [1, 3, size, size]."""
 	tensor, *_ = _letterbox_with_geometry(image_bytes, size)
 	return tensor
+
+
+def _unrotate_box(det: dict, transpose: Image.Transpose | None) -> dict:
+	"""Map a normalized box from a rotated view back to the unrotated original image."""
+	if transpose is None:
+		return det
+	rx, ry, rw, rh = det["x"], det["y"], det["w"], det["h"]
+	if transpose == Image.Transpose.ROTATE_90:
+		nx, ny, nw, nh = 1.0 - (ry + rh), rx, rh, rw
+	elif transpose == Image.Transpose.ROTATE_270:
+		nx, ny, nw, nh = ry, 1.0 - (rx + rw), rh, rw
+	else:
+		return det
+	return {
+		"score": det["score"],
+		"x": round(max(0.0, min(1.0, nx)), 4),
+		"y": round(max(0.0, min(1.0, ny)), 4),
+		"w": round(max(0.0, min(1.0, nw)), 4),
+		"h": round(max(0.0, min(1.0, nh)), 4),
+	}
 
 
 def _to_fraction_box(cx: float, cy: float, bw: float, bh: float, new_w: int, new_h: int, pad_x: int, pad_y: int) -> dict:
@@ -125,13 +155,29 @@ def extract_class_scores(output: np.ndarray) -> dict[str, float]:
 	return {name: info["score"] for name, info in extract_class_detections(output).items()}
 
 
-def detect_image_bytes(image_bytes: bytes) -> dict[str, dict]:
+def detect_image_bytes(image_bytes: bytes, transpose: Image.Transpose | None = None) -> dict[str, dict]:
 	session = _get_session()
 	input_name = session.get_inputs()[0].name
 	output_name = session.get_outputs()[0].name
-	tensor, new_w, new_h, pad_x, pad_y = _letterbox_with_geometry(image_bytes, INPUT_SIZE)
+	tensor, new_w, new_h, pad_x, pad_y = _letterbox_with_geometry(image_bytes, INPUT_SIZE, transpose=transpose)
 	output = session.run([output_name], {input_name: tensor})[0]
-	return extract_class_detections(output, new_w, new_h, pad_x, pad_y)
+	dets = extract_class_detections(output, new_w, new_h, pad_x, pad_y)
+	if transpose is not None:
+		dets = {name: _unrotate_box(info, transpose) for name, info in dets.items()}
+	return dets
+
+
+def detect_footwear_bytes(image_bytes: bytes, shoes_threshold: float) -> dict[str, dict]:
+	"""Detect footwear normally; if shoes fall below threshold, retry 90/270 deg for sideways shots."""
+	best = detect_image_bytes(image_bytes)
+	if best["sepatu"]["score"] >= shoes_threshold:
+		return best
+	for transpose in (Image.Transpose.ROTATE_90, Image.Transpose.ROTATE_270):
+		alt = detect_image_bytes(image_bytes, transpose=transpose)
+		for cls_name in CLASSES:
+			if alt[cls_name]["score"] > best[cls_name]["score"]:
+				best[cls_name] = alt[cls_name]
+	return best
 
 
 def _step_boxes(step: str, detections: dict[str, dict], settings: dict) -> list[dict]:
@@ -209,7 +255,14 @@ def evaluate_scores(step_scores: dict[str, dict], settings: dict) -> dict:
 
 def classify_grooming_photos(photos_by_step: dict[str, bytes], settings: dict | None = None) -> dict:
 	cfg = settings if settings is not None else get_grooming_settings()
-	step_detections = {step: detect_image_bytes(data) for step, data in photos_by_step.items() if data}
+	step_detections = {}
+	for step, data in photos_by_step.items():
+		if not data:
+			continue
+		if step == FOOTWEAR_STEP:
+			step_detections[step] = detect_footwear_bytes(data, cfg["shoes_threshold"])
+		else:
+			step_detections[step] = detect_image_bytes(data)
 	return evaluate_scores(step_detections, cfg)
 
 

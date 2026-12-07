@@ -3,6 +3,8 @@
 import io
 import unittest
 
+from unittest.mock import patch
+
 import frappe
 import numpy as np
 from PIL import Image
@@ -11,7 +13,9 @@ from custom_hr.services.grooming_classifier import (
 	CLASSES,
 	DEFAULT_SETTINGS,
 	INPUT_SIZE,
+	_unrotate_box,
 	classify_grooming_photos,
+	detect_footwear_bytes,
 	evaluate_scores,
 	extract_class_detections,
 	extract_class_scores,
@@ -36,13 +40,14 @@ def _png_bytes(width=120, height=200, color=(20, 120, 220)):
 
 class TestGroomingClassifier(unittest.TestCase):
 	def test_letterbox_pads_and_normalizes_to_chw_float32(self):
-		tensor = letterbox_image(_png_bytes(208, 416, (255, 0, 0)), size=INPUT_SIZE)
+		tensor = letterbox_image(_png_bytes(INPUT_SIZE // 2, INPUT_SIZE, (255, 0, 0)), size=INPUT_SIZE)
 		self.assertEqual(tensor.shape, (1, 3, INPUT_SIZE, INPUT_SIZE))
 		self.assertEqual(tensor.dtype, np.float32)
+		mid = INPUT_SIZE // 2
 		# Left padding should be gray (114 / 255), center pixel red (1.0, 0.0, 0.0).
-		self.assertAlmostEqual(float(tensor[0, 0, 208, 0]), 114 / 255, places=3)
-		self.assertAlmostEqual(float(tensor[0, 0, 208, 208]), 1.0, places=3)
-		self.assertAlmostEqual(float(tensor[0, 1, 208, 208]), 0.0, places=3)
+		self.assertAlmostEqual(float(tensor[0, 0, mid, 0]), 114 / 255, places=3)
+		self.assertAlmostEqual(float(tensor[0, 0, mid, mid]), 1.0, places=3)
+		self.assertAlmostEqual(float(tensor[0, 1, mid, mid]), 0.0, places=3)
 
 	def test_extract_class_scores_handles_channel_first_and_anchor_first(self):
 		cf = np.zeros((1, 4 + len(CLASSES), 20), dtype=np.float32)
@@ -147,6 +152,42 @@ class TestGroomingClassifier(unittest.TestCase):
 		res = evaluate_scores(scores, strict_crocs)
 		self.assertEqual(res["review_status"], "Tidak Sesuai")
 		self.assertIn("Crocs", res["review_note"])
+
+	def test_unrotate_box_maps_rotated_coords_back_to_original(self):
+		# Original bottom-left box [x=0.0..0.3, y=0.6..1.0]
+		# Under ROTATE_90 (90 CCW): rx=0.6, rw=0.4, ry=0.7, rh=0.3
+		b90 = _unrotate_box({"score": 0.9, "x": 0.6, "y": 0.7, "w": 0.4, "h": 0.3}, Image.Transpose.ROTATE_90)
+		self.assertEqual((b90["x"], b90["y"], b90["w"], b90["h"]), (0.0, 0.6, 0.3, 0.4))
+		# Under ROTATE_270 (90 CW): rx=0.0, rw=0.4, ry=0.0, rh=0.3
+		b270 = _unrotate_box({"score": 0.9, "x": 0.0, "y": 0.0, "w": 0.4, "h": 0.3}, Image.Transpose.ROTATE_270)
+		self.assertEqual((b270["x"], b270["y"], b270["w"], b270["h"]), (0.0, 0.6, 0.3, 0.4))
+
+	def test_detect_footwear_skips_rotation_when_upright_passes_and_retries_when_low(self):
+		def fake_det(sepatu_score, crocs_score=0.05):
+			return {
+				c: {
+					"score": sepatu_score if c == "sepatu" else (crocs_score if c == "crocs" else 0.01),
+					"x": 0.1,
+					"y": 0.2,
+					"w": 0.3,
+					"h": 0.4,
+				}
+				for c in CLASSES
+			}
+
+		with patch("custom_hr.services.grooming_classifier.detect_image_bytes", return_value=fake_det(0.82)) as m:
+			res = detect_footwear_bytes(b"img", shoes_threshold=0.40)
+			self.assertEqual(m.call_count, 1)
+			self.assertAlmostEqual(res["sepatu"]["score"], 0.82)
+
+		with patch(
+			"custom_hr.services.grooming_classifier.detect_image_bytes",
+			side_effect=[fake_det(0.15, crocs_score=0.20), fake_det(0.76, crocs_score=0.05), fake_det(0.30, crocs_score=0.05)],
+		) as m:
+			res = detect_footwear_bytes(b"img", shoes_threshold=0.40)
+			self.assertEqual(m.call_count, 3)
+			self.assertAlmostEqual(res["sepatu"]["score"], 0.76)
+			self.assertAlmostEqual(res["crocs"]["score"], 0.20)
 
 	def test_real_five_class_onnx_model_runs_end_to_end(self):
 		photos = {step: _png_bytes() for step in STEPS}
