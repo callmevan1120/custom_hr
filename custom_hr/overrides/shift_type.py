@@ -10,6 +10,7 @@ from frappe.utils import get_datetime, get_time, getdate, now_datetime
 from hrms.hr.doctype.shift_type.shift_type import ShiftType as BaseShiftType
 from hrms.hr.doctype.shift_assignment.shift_assignment import get_employee_shift
 
+from custom_hr.services.attendance_duration import missing_checkout_working_hours
 from custom_hr.services.business_trip import active_business_trip
 from custom_hr.services.outlet_scheduler import native_absence_is_managed
 
@@ -94,8 +95,9 @@ class CustomShiftType(BaseShiftType):
 			late_entry = False
 			early_exit = False
 		if in_time and not out_time and first.get("department_mode"):
-			# Missing check-out: the day counts as Present with the shift's standard hours
-			return "Present", (first.shift_end - first.shift_start).total_seconds() / 3600, late_entry, False, in_time, None
+			# Missing check-out: count as Present from max(shift_start, in_time) until shift_end
+			hours = missing_checkout_working_hours(in_time, first.get("shift_start"), first.get("shift_end"))
+			return "Present", hours, late_entry, False, in_time, None
 		return status, hours, late_entry, early_exit, in_time, out_time
 
 	def mark_absent_for_dates_with_no_attendance(self, employee):

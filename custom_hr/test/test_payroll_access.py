@@ -197,10 +197,14 @@ class TestPayrollAccess(unittest.TestCase):
 				}
 			).insert()
 
-		# Pure HR Manager sees both
-		frappe.set_user(self.user_mgr_pure)
-		visible = set(frappe.get_list("Additional Salary", filters={"name": ["in", [ph_as.name, outlet_as.name]]}, pluck="name"))
-		self.assertEqual(visible, {ph_as.name, outlet_as.name})
+		# Pure HR Manager, Both Payroll roles, and System Manager can read both PH & Outlet docs
+		for full_user in (self.user_mgr_pure, self.user_hr_both, self.user_sys_ph):
+			with self.subTest(user=full_user):
+				frappe.set_user(full_user)
+				visible = set(frappe.get_list("Additional Salary", filters={"name": ["in", [ph_as.name, outlet_as.name]]}, pluck="name"))
+				self.assertEqual(visible, {ph_as.name, outlet_as.name})
+				self.assertTrue(frappe.has_permission("Additional Salary", "read", doc=ph_as))
+				self.assertTrue(frappe.has_permission("Additional Salary", "read", doc=outlet_as))
 
 	def test_payroll_entry_list_permission_and_write_enforcement(self):
 		ph_pe = frappe.get_doc(
@@ -263,11 +267,30 @@ class TestPayrollAccess(unittest.TestCase):
 		self.assertTrue(frappe.has_permission("Payroll Entry", "read", doc=outlet_pe))
 		self.assertFalse(frappe.has_permission("Payroll Entry", "read", doc=ph_pe))
 
-		frappe.set_user(self.user_mgr_pure)
-		self.assertEqual(
-			set(frappe.get_list("Payroll Entry", filters={"name": ["in", [ph_pe.name, outlet_pe.name]]}, pluck="name")),
-			{ph_pe.name, outlet_pe.name},
+		for full_user in (self.user_mgr_pure, self.user_hr_both, self.user_sys_ph):
+			with self.subTest(user=full_user):
+				frappe.set_user(full_user)
+				self.assertEqual(
+					set(frappe.get_list("Payroll Entry", filters={"name": ["in", [ph_pe.name, outlet_pe.name]]}, pluck="name")),
+					{ph_pe.name, outlet_pe.name},
+				)
+				self.assertTrue(frappe.has_permission("Payroll Entry", "read", doc=ph_pe))
+				self.assertTrue(frappe.has_permission("Payroll Entry", "read", doc=outlet_pe))
+
+	def test_full_access_users_can_read_salary_slip_and_salary_structure(self):
+		slip = frappe.get_doc(
+			{
+				"doctype": "Salary Slip",
+				"employee": self.outlet_emp.name,
+				"company": self.outlet_emp.company,
+			}
 		)
+		ss = frappe.get_doc("Salary Structure", frappe.db.get_value("Salary Structure", {}, "name"))
+		for full_user in (self.user_mgr_pure, self.user_hr_both, self.user_sys_ph):
+			with self.subTest(user=full_user):
+				frappe.set_user(full_user)
+				self.assertTrue(frappe.has_permission("Salary Slip", "read", doc=slip))
+				self.assertTrue(frappe.has_permission("Salary Structure", "read", doc=ss))
 
 	def test_own_salary_slip_remains_readable_even_when_user_has_other_payroll_scope(self):
 		# Link a PH employee to the Outlet payroll user

@@ -451,12 +451,13 @@ def payroll_entry_permission_query(user: str | None = None) -> str:
 	return company_scope_sql("`tabPayroll Entry`.company", user=user)
 
 
-def payroll_entry_has_permission(doc, ptype: str = "read", user: str | None = None) -> bool | None:
+def payroll_entry_has_permission(doc, ptype: str = "read", user: str | None = None) -> bool:
+	# Frappe v16 has_controller_permissions treats any falsy return (including None) as denied.
 	scope = user_payroll_scope(user)
 	if scope in (SCOPE_ALL, SCOPE_NONE) or not doc:
-		return None
+		return True
 	if not doc.get("company"):
-		return None
+		return True
 	return company_matches_payroll_scope(doc.get("company"), user=user)
 
 
@@ -471,16 +472,16 @@ def salary_slip_permission_query(user: str | None = None) -> str:
 	return cond
 
 
-def salary_slip_has_permission(doc, ptype: str = "read", user: str | None = None) -> bool | None:
+def salary_slip_has_permission(doc, ptype: str = "read", user: str | None = None) -> bool:
 	scope = user_payroll_scope(user)
 	if scope in (SCOPE_ALL, SCOPE_NONE) or not doc:
-		return None
+		return True
 	if ptype in ("read", "print", "email"):
 		self_emp = _self_employee(user or frappe.session.user)
 		if self_emp and doc.get("employee") == self_emp:
 			return True
 	if not doc.get("employee") and not doc.get("company"):
-		return None
+		return True
 	return employee_matches_payroll_scope(doc.get("employee"), company=doc.get("company"), user=user)
 
 
@@ -502,10 +503,12 @@ def salary_structure_permission_query(user: str | None = None) -> str:
 	)
 
 
-def salary_structure_has_permission(doc, ptype: str = "read", user: str | None = None) -> bool | None:
+def salary_structure_has_permission(doc, ptype: str = "read", user: str | None = None) -> bool:
 	scope = user_payroll_scope(user)
 	if scope in (SCOPE_ALL, SCOPE_NONE) or not doc:
-		return None
+		return True
+	if not doc.get("company") and not (doc.get("berlaku_untuk") or "").strip():
+		return True
 	return salary_structure_matches_payroll_scope(doc, user=user)
 
 
@@ -516,12 +519,12 @@ def _employee_doc_permission_query(doctype: str, user: str | None = None) -> str
 	return _employee_column_scope_sql(f"`tab{doctype}`.employee", user=user)
 
 
-def _employee_doc_has_permission(doc, ptype: str = "read", user: str | None = None) -> bool | None:
+def _employee_doc_has_permission(doc, ptype: str = "read", user: str | None = None) -> bool:
 	scope = user_payroll_scope(user)
 	if scope in (SCOPE_ALL, SCOPE_NONE) or not doc:
-		return None
+		return True
 	if not doc.get("employee") and not doc.get("company"):
-		return None
+		return True
 	return employee_matches_payroll_scope(doc.get("employee"), company=doc.get("company"), user=user)
 
 
@@ -529,7 +532,7 @@ def ssa_permission_query(user: str | None = None) -> str:
 	return _employee_doc_permission_query("Salary Structure Assignment", user=user)
 
 
-def ssa_has_permission(doc, ptype: str = "read", user: str | None = None) -> bool | None:
+def ssa_has_permission(doc, ptype: str = "read", user: str | None = None) -> bool:
 	return _employee_doc_has_permission(doc, ptype=ptype, user=user)
 
 
@@ -537,7 +540,7 @@ def additional_salary_permission_query(user: str | None = None) -> str:
 	return _employee_doc_permission_query("Additional Salary", user=user)
 
 
-def additional_salary_has_permission(doc, ptype: str = "read", user: str | None = None) -> bool | None:
+def additional_salary_has_permission(doc, ptype: str = "read", user: str | None = None) -> bool:
 	return _employee_doc_has_permission(doc, ptype=ptype, user=user)
 
 

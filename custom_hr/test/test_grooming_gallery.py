@@ -154,11 +154,29 @@ class TestRecheckGrooming(unittest.TestCase):
 			patcher.start()
 
 	def test_recheck_runs_classifier_and_saves_with_auto_review_flag(self):
-		result = grooming.recheck_grooming("G1")
+		self.doc.photos = [frappe._dict(name="P1", step="right_hand", photo="/private/files/G1-right_hand.jpg", detection_boxes=None)]
+		with (
+			patch("frappe.db.set_value"),
+			patch(
+				"custom_hr.api.grooming.get_grooming_settings",
+				return_value={"enable_auto_review": False, "enable_box": True, "hat_threshold": 0.3, "apron_threshold": 0.5, "shoes_threshold": 0.4, "jeans_threshold": 0.5, "reject_crocs": False, "crocs_threshold": 0.5},
+			),
+			patch(
+				"custom_hr.api.grooming.classify_grooming_photos",
+				return_value={
+					"review_status": "Tidak Sesuai",
+					"review_note": "Auto-review: Tidak sesuai",
+					"boxes_by_step": {"right_hand": [{"label": "Topi", "ok": True, "score": 0.88, "x": 0.1, "y": 0.2, "w": 0.3, "h": 0.4}]},
+				},
+			),
+		):
+			result = grooming.recheck_grooming("G1")
 		self.assertTrue(self.doc.flags.auto_review)
 		self.doc.save.assert_called_once_with(ignore_permissions=True)
 		self.assertEqual(result["review_status"], "Tidak Sesuai")
 		self.assertEqual(result["review_note"], "Auto-review: Tidak sesuai")
+		self.assertEqual(len(result["photos"]), 1)
+		self.assertEqual(result["photos"][0]["boxes"][0]["label"], "Topi")
 
 
 class TestGroomingKukuGallery(unittest.TestCase):

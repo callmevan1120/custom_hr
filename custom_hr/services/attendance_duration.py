@@ -11,6 +11,17 @@ def format_duration(minutes):
 	return " ".join(part for part in (hours and f"{hours} hr", minutes and f"{minutes} min") if part) or "0 min"
 
 
+def missing_checkout_working_hours(in_time, shift_start, shift_end) -> float:
+	"""Working hours for an IN-only day: from max(shift_start, in_time) until shift_end, never negative."""
+	if not in_time or not shift_start or not shift_end:
+		return 0.0
+	start = max(get_datetime(shift_start), get_datetime(in_time))
+	end = get_datetime(shift_end)
+	if end <= start:
+		return 0.0
+	return round((end - start).total_seconds() / 3600, 2)
+
+
 def shift_bounds(doc):
 	times = doc.shift and frappe.db.get_value("Shift Type", doc.shift, ["start_time", "end_time"])
 	if not times:
