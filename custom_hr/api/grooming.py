@@ -301,8 +301,20 @@ def recheck_grooming(name) -> dict:
 	photos_by_step = read_doc_photos_bytes(doc)
 	if not photos_by_step:
 		frappe.throw(_("Foto grooming belum tersedia untuk dijalankan auto-review."))
-	_apply_auto_review(doc, photos_by_step, settings=get_grooming_settings(), raise_on_error=True)
+	settings = get_grooming_settings()
+	_apply_auto_review(doc, photos_by_step, settings=settings, raise_on_error=True)
+	show_boxes = bool(settings.get("enable_box"))
+	photos = [
+		{
+			"step": item.step,
+			"title": STEP_TITLES.get(item.step, item.step),
+			"photo": item.photo,
+			"boxes": _parse_boxes(getattr(item, "detection_boxes", None)) if show_boxes else [],
+		}
+		for item in (doc.photos or [])
+	]
 	return {
 		"name": doc.name, "review_status": doc.review_status, "review_note": doc.review_note,
 		"reviewed_by": doc.reviewed_by, "reviewed_on": str(doc.reviewed_on) if doc.reviewed_on else None,
+		"photos": photos,
 	}
