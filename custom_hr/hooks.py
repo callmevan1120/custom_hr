@@ -179,6 +179,9 @@ doc_events = {
 		"after_insert": "custom_hr.services.leave_approver.submit_to_approver",
 		"on_update": "custom_hr.services.leave_approver.hand_over_to_approver_2",
 	},
+	"File": {
+		"on_trash": "custom_hr.overrides.leave_application.prevent_removing_last_leave_attachment",
+	},
 	"Shift Request": {
 		"before_validate": "custom_hr.services.employee_scope.validate_shift_request_scope",
 	},

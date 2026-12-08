@@ -45,6 +45,8 @@ def fill_leave_approver(doc, method=None):
 
 def submit_to_approver(doc, method=None):
 	"""after_insert: take the 'Ajukan' step for the employee. Leaves without one (non-outlet) stay Open."""
+	if getattr(getattr(doc, "flags", None), "defer_submit_until_attachment", False):
+		return
 	for transition in get_transitions(doc):
 		if transition.action in SUBMIT_ACTIONS:
 			try:
