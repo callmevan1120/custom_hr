@@ -14,6 +14,14 @@ FINAL_STATES = {"Disetujui", "Ditolak"}
 PENDING_STATES = ("Menunggu Leader", "Menunggu SPV", "Menunggu HRD")
 AUDIT_FIELDS = ("approval_state", "decision_by", "decision_on")
 WAITING_FIELDS = {"Menunggu Leader": "approver_1", "Menunggu SPV": "approver_2"}
+APPROVED_EDIT_ROLES = {"HR Manager", "System Manager"}
+
+
+def can_edit_approved_overtime(user=None) -> bool:
+	user = user or frappe.session.user
+	if user == "Administrator":
+		return True
+	return bool(APPROVED_EDIT_ROLES & set(frappe.get_roles(user)))
 
 
 def employee_state(doc, row):
@@ -73,6 +81,11 @@ def protect_employee_decisions(doc):
 		if any(str(row.get(field) or "") != str((previous.get(field) if previous else None) or "") for field in AUDIT_FIELDS):
 			frappe.throw(_("Tahap approval hanya boleh diubah melalui Working Calendar."), frappe.PermissionError)
 	if started:
+		if old.status == "Disetujui" and can_edit_approved_overtime():
+			locked = ("company", "outlet", "approver_1", "approver_2", "status")
+			if any(_comparable(field, doc.get(field)) != _comparable(field, old.get(field)) for field in locked):
+				frappe.throw(_("Pengajuan yang sudah diproses per karyawan tidak boleh diubah atau diputuskan sekaligus."))
+			return
 		fixed = ("date", "start_time", "end_time", "overtime_type", "company", "outlet", "approver_1", "approver_2", "status")
 		if doc.flags.get("overtime_time_token") is TIME_EDIT_TOKEN:
 			fixed = tuple(field for field in fixed if field not in ("start_time", "end_time"))

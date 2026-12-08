@@ -311,6 +311,21 @@ class TestLeaveCalendar(unittest.TestCase):
 				api.update_overtime_hours("OT-1", hours, str(doc.modified))
 		doc.save.assert_not_called()
 
+	def test_hr_manager_can_edit_hours_on_approved_overtime_but_leader_cannot(self):
+		doc = self.overtime(status="Disetujui", employees=[frappe._dict(employee="EMP-A", employee_name="A", approval_state="Disetujui")])
+		with patch(MODULE + "_actions", return_value=[]), patch(MODULE + "can_edit_approved_overtime", return_value=False), self.assertRaises(frappe.PermissionError):
+			api.update_overtime_hours("OT-1", 2, str(doc.modified))
+		doc.save.assert_not_called()
+
+		with (
+			patch(MODULE + "_actions", return_value=[]),
+			patch(MODULE + "can_edit_approved_overtime", return_value=True),
+			patch(MODULE + "get_fullname", return_value="HR Admin"),
+		):
+			api.update_overtime_hours("OT-1", 2.5, str(doc.modified))
+		self.assertEqual((doc.start_time, doc.end_time), ("17:00:00", "19:30:00"))
+		doc.save.assert_called_once_with()
+
 	def test_month_counts_include_each_overtime_employee_at_any_stage(self):
 		requests = [frappe._dict(name="OT-1", date="2026-10-22", status="Menunggu Leader"), frappe._dict(name="OT-2", date="2026-10-23", status="Menunggu HRD")]
 		members = [

@@ -20,12 +20,18 @@ Overtime Slip -> Additional Salary.
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import add_days, flt, get_time, getdate
+from frappe.utils import add_days, flt, get_time, getdate, now_datetime
 
 from custom_hr.api.roster import HR_ROLES
 from custom_hr.services.department_approvers import department_approvers
 from custom_hr.services.employee_scope import validate_overtime_type_scope
-from custom_hr.services.overtime_approval import DECISION_TOKEN, SELF_REQUEST_TOKEN, employee_state, protect_employee_decisions
+from custom_hr.services.overtime_approval import (
+	DECISION_TOKEN,
+	SELF_REQUEST_TOKEN,
+	can_edit_approved_overtime,
+	employee_state,
+	protect_employee_decisions,
+)
 
 FINAL_STATES = ("Disetujui", "Ditolak")
 
@@ -123,19 +129,43 @@ class OvertimeRequest(Document):
 		frappe.db.delete("Overtime List", {"overtime_request": self.name})
 
 	def sync_overtime_list(self):
-		"""One Overtime List row per approved employee; a row whose employee is no longer approved goes."""
-		listed = {row.employee: row.name for row in frappe.get_all("Overtime List", filters={"overtime_request": self.name}, fields=["name", "employee"])}
+		"""One Overtime List row per approved employee; keep values in sync and drop removed/unapproved rows."""
+		listed = {
+			row.employee: row.name
+			for row in frappe.get_all(
+				"Overtime List", filters={"overtime_request": self.name}, fields=["name", "employee"]
+			)
+		}
+		approved_employees = set()
 		for row in self.employees:
-			approved = employee_state(self, row) == "Disetujui"
-			if approved and row.employee not in listed:
+			if employee_state(self, row) != "Disetujui":
+				continue
+			approved_employees.add(row.employee)
+			values = {
+				"employee_name": row.employee_name,
+				"company": self.company,
+				"outlet": self.outlet,
+				"date": self.date,
+				"overtime_type": self.overtime_type,
+				"shift": row.shift,
+				"start_time": self.start_time,
+				"end_time": self.end_time,
+				"planned_hours": self.planned_hours,
+				"reason": self.reason,
+			}
+			if row.employee not in listed:
 				frappe.get_doc({
-					"doctype": "Overtime List", "overtime_request": self.name, "employee": row.employee, "employee_name": row.employee_name,
-					"company": self.company, "outlet": self.outlet, "date": self.date, "overtime_type": self.overtime_type, "shift": row.shift,
-					"start_time": self.start_time, "end_time": self.end_time, "planned_hours": self.planned_hours, "reason": self.reason,
+					"doctype": "Overtime List",
+					"overtime_request": self.name,
+					"employee": row.employee,
 					"approved_by": row.get("decision_by") or frappe.session.user,
+					**values,
 				}).insert(ignore_permissions=True)  # nobody may create these by hand; the approval writes them
-			elif not approved and row.employee in listed:
-				frappe.delete_doc("Overtime List", listed[row.employee], ignore_permissions=True, force=True)
+			else:
+				frappe.db.set_value("Overtime List", listed[row.employee], values, update_modified=False)
+		for employee, list_name in listed.items():
+			if employee not in approved_employees:
+				frappe.delete_doc("Overtime List", list_name, ignore_permissions=True, force=True)
 
 	def fetch_outlet_details(self):
 		"""Outlets are named after their Company (as on Employee): the hidden outlet follows the chosen company."""
@@ -174,6 +204,16 @@ class OvertimeRequest(Document):
 		if self.is_new():
 			return
 		db_status = frappe.db.get_value("Overtime Request", self.name, "status")
+		if db_status == "Disetujui" and can_edit_approved_overtime():
+			# Any employee newly added while revising an approved request inherits approval cleanly.
+			if any(row.get("approval_state") for row in self.employees):
+				now = now_datetime()
+				for row in self.employees:
+					if not row.get("approval_state"):
+						row.approval_state = "Disetujui"
+						row.decision_by = frappe.session.user
+						row.decision_on = now
+			return
 		if db_status in FINAL_STATES and frappe.session.user != "Administrator":
 			roles = frappe.get_roles()
 			if "System Manager" not in roles:

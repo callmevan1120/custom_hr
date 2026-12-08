@@ -148,3 +148,32 @@ class TestEmployeeOvertimeApproval(unittest.TestCase):
 		with patch("frappe.get_all", side_effect=[[frappe._dict(name="OTHER")], []]) as query:
 			self.doc.validate_no_duplicate()
 		self.assertEqual(query.call_args.kwargs["filters"]["employee"], ["in", ["EMP-B"]])
+
+	def test_hr_manager_may_edit_approved_request_details_and_employees_but_not_locked_fields(self):
+		self.doc.status = "Disetujui"
+		for row in self.doc.employees:
+			row.approval_state = "Disetujui"
+		old = deepcopy(self.doc)
+		self.doc.end_time = "21:00:00"
+		self.doc.date = "2026-10-29"
+		self.doc.employees = [self.doc.employees[0]]
+		with (
+			patch.object(self.doc, "get_doc_before_save", return_value=old),
+			patch.dict(frappe.session, {"user": "hr@example.com"}),
+			patch("frappe.get_roles", return_value=["HR Manager"]),
+		):
+			service.protect_employee_decisions(self.doc)
+			# Status / company remain locked even for HR Manager
+			self.doc.status = "Ditolak"
+			with self.assertRaises(frappe.ValidationError):
+				service.protect_employee_decisions(self.doc)
+
+		# Non-HR user is still blocked from editing an approved request
+		self.doc.status = "Disetujui"
+		with (
+			patch.object(self.doc, "get_doc_before_save", return_value=old),
+			patch.dict(frappe.session, {"user": "leader@example.com"}),
+			patch("frappe.get_roles", return_value=["Outlet Leader"]),
+			self.assertRaises(frappe.ValidationError),
+		):
+			service.protect_employee_decisions(self.doc)
