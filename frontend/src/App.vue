@@ -4,6 +4,7 @@
 		<Toasts />
 
 		<InstallPrompt />
+		<GpsPermissionPrompt />
 	</ion-app>
 </template>
 
@@ -13,6 +14,7 @@ import { IonApp, IonRouterOutlet } from "@ionic/vue"
 
 import { Toasts } from "frappe-ui"
 
+import GpsPermissionPrompt from "@/components/GpsPermissionPrompt.vue"
 import InstallPrompt from "@/components/InstallPrompt.vue"
 import { showNotification } from "@/utils/pushNotifications"
 
