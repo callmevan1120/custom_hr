@@ -46,3 +46,4 @@ custom_hr.patches.hide_outlet_roster_from_hrm
 custom_hr.patches.add_attendance_report_to_hrm
 custom_hr.patches.backfill_offshift_attendances
 custom_hr.patches.add_attendance_grooming_fields
+custom_hr.patches.add_user_activity_monitor_sidebar

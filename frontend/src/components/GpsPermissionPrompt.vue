@@ -50,6 +50,7 @@ import { Button, Dialog, FeatherIcon } from "frappe-ui"
 
 import { session } from "@/data/session"
 import { settings } from "@/data/settings"
+import { logClientEvent } from "@/utils/activityLogger"
 import { checkGpsAvailability, GPS_REASON_MESSAGES } from "@/utils/gpsCheck"
 
 const __ = inject("$translate", (text) => text)
@@ -77,6 +78,15 @@ async function verifyGps() {
 		} else {
 			errorMessageKey.value = result.messageKey || GPS_REASON_MESSAGES.unknown
 			showDialog.value = true
+			logClientEvent({
+				action: "client.gps_launch_check_failed",
+				category: "Location",
+				level: "Warning",
+				summary: `GPS check failed: ${result.reason || "unknown"}`,
+				error_type: "GpsUnavailable",
+				error_message: result.messageKey || "",
+				metadata: { reason: result.reason || "unknown" },
+			})
 		}
 	} finally {
 		if (!disposed && generation === checkGeneration) {

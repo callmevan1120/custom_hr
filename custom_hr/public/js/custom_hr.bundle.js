@@ -1,7 +1,7 @@
 // Frappe desk caches standard pages in localStorage, which keeps stale page
 // scripts/styles after an update. Drop cached app pages on every desk boot so
 // they always load the current version from the app.
-for (const page of ["employee-attendance-gallery", "outlet-roster"]) {
+for (const page of ["employee-attendance-gallery", "outlet-roster", "user-activity-monitor"]) {
 	try {
 		localStorage.removeItem(`_page:${page}`);
 	} catch (e) {

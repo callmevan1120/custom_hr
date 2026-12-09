@@ -1,6 +1,6 @@
 {
  "charts": [],
- "content": "[{\"id\":\"hdr1\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>HRM</b></span>\",\"col\":12}},{\"id\":\"sc1\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Employee Attendance Gallery\",\"col\":4}},{\"id\":\"sc3\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Pengajuan Lembur\",\"col\":4}},{\"id\":\"scAttRep\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Laporan Attendance\",\"col\":4}},{\"id\":\"sc4\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Laporan Lembur\",\"col\":4}},{\"id\":\"scOvertimeList\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Overtime List\",\"col\":4}},{\"id\":\"sc5\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Perhitungan Lembur\",\"col\":4}},{\"id\":\"sc6\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Rekap Gaji per Departemen\",\"col\":4}},{\"id\":\"sc7\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Outlet\",\"col\":4}},{\"id\":\"sc8\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Attendance\",\"col\":4}},{\"id\":\"sc9\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Payroll Settings\",\"col\":4}},{\"id\":\"contracts\",\"type\":\"card\",\"data\":{\"card_name\":\"Contract Notifications\",\"col\":4}},{\"id\":\"sp1\",\"type\":\"spacer\",\"data\":{\"col\":12}}]",
+ "content": "[{\"id\":\"hdr1\",\"type\":\"header\",\"data\":{\"text\":\"<span class=\\\"h4\\\"><b>HRM</b></span>\",\"col\":12}},{\"id\":\"sc1\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Employee Attendance Gallery\",\"col\":4}},{\"id\":\"sc3\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Pengajuan Lembur\",\"col\":4}},{\"id\":\"scAttRep\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Laporan Attendance\",\"col\":4}},{\"id\":\"sc4\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Laporan Lembur\",\"col\":4}},{\"id\":\"scOvertimeList\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Overtime List\",\"col\":4}},{\"id\":\"sc5\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Perhitungan Lembur\",\"col\":4}},{\"id\":\"sc6\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Rekap Gaji per Departemen\",\"col\":4}},{\"id\":\"sc7\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Outlet\",\"col\":4}},{\"id\":\"sc8\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Attendance\",\"col\":4}},{\"id\":\"sc9\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Payroll Settings\",\"col\":4}},{\"id\":\"scUam\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"User Activity Monitor\",\"col\":4}},{\"id\":\"contracts\",\"type\":\"card\",\"data\":{\"card_name\":\"Contract Notifications\",\"col\":4}},{\"id\":\"sp1\",\"type\":\"spacer\",\"data\":{\"col\":12}}]",
  "creation": "2026-10-09 00:00:00.000000",
  "docstatus": 0,
  "doctype": "Workspace",
@@ -96,6 +96,13 @@
    "label": "Payroll Settings",
    "link_to": "Payroll Settings",
    "type": "DocType"
+  },
+  {
+   "color": "Blue",
+   "doc_view": "",
+   "label": "User Activity Monitor",
+   "link_to": "user-activity-monitor",
+   "type": "Page"
   }
  ],
  "title": "HRM",

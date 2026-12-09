@@ -22,11 +22,14 @@ def execute():
 		return
 
 	locked = {"Kasbon", "Lembur", "Lembur Reguler", "Lembur Holiday"}
+	ot_filters = {"name": ["!=", "Regular"]}
+	if frappe.db.has_column("Overtime Type", "disabled"):
+		ot_filters["disabled"] = 0
 	locked.update(
 		c
 		for c in frappe.get_all(
 			"Overtime Type",
-			filters={"disabled": 0, "name": ["!=", "Regular"]},
+			filters=ot_filters,
 			pluck="overtime_salary_component",
 		)
 		if c
