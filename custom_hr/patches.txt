@@ -43,3 +43,4 @@ custom_hr.patches.migrate_department_shift_locations
 custom_hr.patches.add_thr_component_and_sidebar_link
 custom_hr.patches.allow_hr_manager_delete_overtime_request
 custom_hr.patches.hide_outlet_roster_from_hrm
+custom_hr.patches.add_attendance_report_to_hrm

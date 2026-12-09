@@ -1,0 +1,376 @@
+# Copyright (c) 2026, callmevan1120 and contributors
+# For license information, please see license.txt
+
+"""Laporan Attendance: rekap kehadiran per karyawan dan detail harian."""
+
+from collections import defaultdict
+
+import frappe
+from frappe import _
+from frappe.utils import getdate
+
+VIEW_SUMMARY = "Rekap per Karyawan"
+VIEW_DETAIL = "Detail Harian"
+STATUS_BUSINESS_TRIP = "Perjalanan Dinas"
+
+
+def execute(filters=None):
+	filters = frappe._dict(filters or {})
+	view_mode = filters.get("view_mode") or VIEW_SUMMARY
+	_validate_filters(filters)
+
+	rows = _fetch_attendance_rows(filters)
+	columns = get_columns(view_mode)
+	data = _build_summary_rows(rows) if view_mode == VIEW_SUMMARY else _build_detail_rows(rows)
+	chart = _build_chart(rows)
+	summary = _build_report_summary(rows)
+	return columns, data, None, chart, summary
+
+
+def _validate_filters(filters):
+	from_date = filters.get("from_date")
+	to_date = filters.get("to_date")
+	if from_date and to_date and getdate(from_date) > getdate(to_date):
+		frappe.throw(_("Dari Tanggal tidak boleh lebih besar dari Sampai Tanggal."))
+
+
+def get_columns(view_mode=VIEW_SUMMARY):
+	if view_mode == VIEW_DETAIL:
+		return [
+			{"fieldname": "attendance_date", "label": _("Tanggal"), "fieldtype": "Date", "width": 105},
+			{
+				"fieldname": "attendance",
+				"label": _("No. Attendance"),
+				"fieldtype": "Link",
+				"options": "Attendance",
+				"width": 165,
+			},
+			{
+				"fieldname": "employee",
+				"label": _("Employee"),
+				"fieldtype": "Link",
+				"options": "Employee",
+				"width": 125,
+			},
+			{"fieldname": "employee_name", "label": _("Nama Karyawan"), "fieldtype": "Data", "width": 170},
+			{
+				"fieldname": "department",
+				"label": _("Department"),
+				"fieldtype": "Link",
+				"options": "Department",
+				"width": 145,
+			},
+			{
+				"fieldname": "outlet",
+				"label": _("Outlet"),
+				"fieldtype": "Link",
+				"options": "Outlet",
+				"width": 135,
+			},
+			{
+				"fieldname": "shift",
+				"label": _("Shift"),
+				"fieldtype": "Link",
+				"options": "Shift Type",
+				"width": 125,
+			},
+			{"fieldname": "status", "label": _("Status"), "fieldtype": "Data", "width": 125},
+			{
+				"fieldname": "leave_type",
+				"label": _("Jenis Cuti / Izin"),
+				"fieldtype": "Link",
+				"options": "Leave Type",
+				"width": 140,
+			},
+			{
+				"fieldname": "perjalanan_dinas",
+				"label": _("Perjalanan Dinas"),
+				"fieldtype": "Link",
+				"options": "Perjalanan Dinas",
+				"width": 160,
+			},
+			{
+				"fieldname": "leave_application",
+				"label": _("Pengajuan Cuti"),
+				"fieldtype": "Link",
+				"options": "Leave Application",
+				"width": 155,
+			},
+		]
+
+	return [
+		{
+			"fieldname": "employee",
+			"label": _("Employee"),
+			"fieldtype": "Link",
+			"options": "Employee",
+			"width": 125,
+		},
+		{"fieldname": "employee_name", "label": _("Nama Karyawan"), "fieldtype": "Data", "width": 175},
+		{
+			"fieldname": "department",
+			"label": _("Department"),
+			"fieldtype": "Link",
+			"options": "Department",
+			"width": 150,
+		},
+		{
+			"fieldname": "outlet",
+			"label": _("Outlet"),
+			"fieldtype": "Link",
+			"options": "Outlet",
+			"width": 140,
+		},
+		{"fieldname": "total_days", "label": _("Total Hari"), "fieldtype": "Int", "width": 95},
+		{"fieldname": "present", "label": _("Hadir"), "fieldtype": "Int", "width": 85},
+		{"fieldname": "absent", "label": _("Absent"), "fieldtype": "Int", "width": 85},
+		{"fieldname": "on_leave", "label": _("Cuti / Izin"), "fieldtype": "Int", "width": 95},
+		{"fieldname": "half_day", "label": _("Half Day"), "fieldtype": "Int", "width": 90},
+		{"fieldname": "business_trip", "label": _("Dinas"), "fieldtype": "Int", "width": 80},
+		{"fieldname": "attendance_rate", "label": _("% Kehadiran"), "fieldtype": "Percent", "width": 110},
+	]
+
+
+def _fetch_attendance_rows(filters):
+	conditions = ["att.docstatus = 1"]
+	values = frappe._dict()
+
+	if filters.get("company"):
+		conditions.append("att.company = %(company)s")
+		values.company = filters.company
+	if filters.get("from_date"):
+		conditions.append("att.attendance_date >= %(from_date)s")
+		values.from_date = getdate(filters.from_date)
+	if filters.get("to_date"):
+		conditions.append("att.attendance_date <= %(to_date)s")
+		values.to_date = getdate(filters.to_date)
+	if filters.get("employee"):
+		conditions.append("att.employee = %(employee)s")
+		values.employee = filters.employee
+	if filters.get("department"):
+		conditions.append("COALESCE(NULLIF(att.department, ''), NULLIF(emp.department, '')) = %(department)s")
+		values.department = filters.department
+	if filters.get("outlet"):
+		conditions.append("COALESCE(NULLIF(att.outlet_at_checkin, ''), NULLIF(emp.outlet, '')) = %(outlet)s")
+		values.outlet = filters.outlet
+
+	status_filter = filters.get("status")
+	if status_filter and status_filter != STATUS_BUSINESS_TRIP:
+		conditions.append("att.status = %(status)s")
+		values.status = status_filter
+
+	where_clause = " AND ".join(conditions)
+	rows = frappe.db.sql(
+		f"""
+		SELECT
+			att.name AS attendance,
+			att.attendance_date,
+			att.employee,
+			COALESCE(NULLIF(att.employee_name, ''), emp.employee_name) AS employee_name,
+			COALESCE(NULLIF(att.department, ''), NULLIF(emp.department, '')) AS department,
+			COALESCE(NULLIF(att.outlet_at_checkin, ''), NULLIF(emp.outlet, '')) AS outlet,
+			NULLIF(emp.outlet, '') AS employee_outlet,
+			att.shift,
+			att.status,
+			att.leave_type,
+			att.leave_application,
+			att.perjalanan_dinas
+		FROM `tabAttendance` att
+		LEFT JOIN `tabEmployee` emp ON emp.name = att.employee
+		WHERE {where_clause}
+		ORDER BY att.attendance_date DESC, employee_name ASC, att.employee ASC
+		""",
+		values,
+		as_dict=True,
+	)
+
+	if not rows:
+		return []
+
+	_attach_business_trip_fallback(rows)
+
+	if status_filter == STATUS_BUSINESS_TRIP:
+		rows = [row for row in rows if row.get("perjalanan_dinas")]
+
+	return rows
+
+
+def _attach_business_trip_fallback(rows):
+	"""Fill missing perjalanan_dinas from submitted Perjalanan Dinas documents."""
+	missing_rows = [row for row in rows if not row.get("perjalanan_dinas")]
+	if not missing_rows or not frappe.db.exists("DocType", "Perjalanan Dinas"):
+		return
+
+	employees = tuple({row.employee for row in missing_rows if row.employee})
+	if not employees:
+		return
+
+	min_date = min(getdate(row.attendance_date) for row in missing_rows)
+	max_date = max(getdate(row.attendance_date) for row in missing_rows)
+
+	trips = frappe.db.sql(
+		"""
+		SELECT pde.employee, pd.name AS perjalanan_dinas, pd.from_date, pd.to_date
+		FROM `tabPerjalanan Dinas` pd
+		INNER JOIN `tabPerjalanan Dinas Employee` pde
+			ON pde.parent = pd.name AND pde.parenttype = 'Perjalanan Dinas'
+		WHERE pd.docstatus = 1
+			AND pde.employee IN %s
+			AND pd.to_date >= %s
+			AND pd.from_date <= %s
+		ORDER BY pd.from_date DESC, pd.name DESC
+		""",
+		(employees, min_date, max_date),
+		as_dict=True,
+	)
+	if not trips:
+		return
+
+	trips_by_employee = defaultdict(list)
+	for trip in trips:
+		trips_by_employee[trip.employee].append(
+			(getdate(trip.from_date), getdate(trip.to_date), trip.perjalanan_dinas)
+		)
+
+	for row in missing_rows:
+		att_date = getdate(row.attendance_date)
+		for start, end, trip_name in trips_by_employee.get(row.employee, ()):
+			if start <= att_date <= end:
+				row.perjalanan_dinas = trip_name
+				break
+
+
+def _build_detail_rows(rows):
+	return [
+		frappe._dict(
+			attendance_date=row.attendance_date,
+			attendance=row.attendance,
+			employee=row.employee,
+			employee_name=row.employee_name,
+			department=row.department,
+			outlet=row.outlet,
+			shift=row.shift,
+			status=row.status,
+			leave_type=row.leave_type,
+			perjalanan_dinas=row.perjalanan_dinas,
+			leave_application=row.leave_application,
+		)
+		for row in rows
+	]
+
+
+def _build_summary_rows(rows):
+	grouped = {}
+	for row in rows:
+		emp = row.employee
+		entry = grouped.get(emp)
+		if entry is None:
+			entry = frappe._dict(
+				employee=emp,
+				employee_name=row.employee_name,
+				department=row.department,
+				outlet=row.employee_outlet or row.outlet,
+				total_days=0,
+				present=0,
+				absent=0,
+				on_leave=0,
+				half_day=0,
+				business_trip=0,
+				attendance_rate=0.0,
+			)
+			grouped[emp] = entry
+
+		if not entry.department and row.department:
+			entry.department = row.department
+		if not entry.outlet and row.outlet:
+			entry.outlet = row.outlet
+
+		entry.total_days += 1
+		if row.status == "Present":
+			entry.present += 1
+		elif row.status == "Absent":
+			entry.absent += 1
+		elif row.status == "On Leave":
+			entry.on_leave += 1
+		elif row.status == "Half Day":
+			entry.half_day += 1
+
+		if row.get("perjalanan_dinas"):
+			entry.business_trip += 1
+
+	result = list(grouped.values())
+	for entry in result:
+		effective_present = entry.present + (0.5 * entry.half_day)
+		entry.attendance_rate = (
+			round((effective_present / entry.total_days) * 100.0, 1) if entry.total_days else 0.0
+		)
+
+	result.sort(key=lambda r: ((r.employee_name or "").lower(), r.employee or ""))
+	return result
+
+
+def _count_totals(rows):
+	counts = frappe._dict(
+		employees=len({row.employee for row in rows if row.employee}),
+		total=len(rows),
+		present=0,
+		absent=0,
+		on_leave=0,
+		half_day=0,
+		business_trip=0,
+	)
+	for row in rows:
+		if row.status == "Present":
+			counts.present += 1
+		elif row.status == "Absent":
+			counts.absent += 1
+		elif row.status == "On Leave":
+			counts.on_leave += 1
+		elif row.status == "Half Day":
+			counts.half_day += 1
+		if row.get("perjalanan_dinas"):
+			counts.business_trip += 1
+	return counts
+
+
+def _build_report_summary(rows):
+	counts = _count_totals(rows)
+	return [
+		{"value": counts.employees, "label": _("Total Karyawan"), "datatype": "Int", "indicator": "Blue"},
+		{"value": counts.present, "label": _("Hadir"), "datatype": "Int", "indicator": "Green"},
+		{"value": counts.absent, "label": _("Absent"), "datatype": "Int", "indicator": "Red"},
+		{"value": counts.on_leave, "label": _("Cuti / Izin"), "datatype": "Int", "indicator": "Orange"},
+		{"value": counts.half_day, "label": _("Half Day"), "datatype": "Int", "indicator": "Yellow"},
+		{"value": counts.business_trip, "label": _("Dinas"), "datatype": "Int", "indicator": "Blue"},
+	]
+
+
+def _build_chart(rows):
+	if not rows:
+		return None
+	counts = _count_totals(rows)
+	return {
+		"data": {
+			"labels": [
+				_("Hadir"),
+				_("Absent"),
+				_("Cuti / Izin"),
+				_("Half Day"),
+				_("Dinas"),
+			],
+			"datasets": [
+				{
+					"name": _("Jumlah Hari"),
+					"values": [
+						counts.present,
+						counts.absent,
+						counts.on_leave,
+						counts.half_day,
+						counts.business_trip,
+					],
+				}
+			],
+		},
+		"type": "bar",
+		"colors": ["#2f9e44", "#e03131", "#f08c00", "#fab005", "#1971c2"],
+	}
