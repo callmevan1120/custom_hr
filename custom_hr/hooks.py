@@ -15,6 +15,7 @@ after_migrate = [
 	"custom_hr.services.pph21_ter_seed.seed_defaults",
 	"custom_hr.services.payroll_payable.seed_default_payable_account_number",
 	"custom_hr.services.attendance_overtime.sync_existing_attendances",
+	"custom_hr.services.attendance_grooming.sync_existing_attendances",
 	"custom_hr.services.payroll_access.setup_payroll_roles_and_permissions",
 ]
 after_sync = [
@@ -29,7 +30,16 @@ scheduler_events = {
 		"custom_hr.services.leave_auto_allocation.allocate",
 		"custom_hr.services.auto_absence.mark_department_absences",
 	],
-	"hourly": ["custom_hr.services.outlet_scheduler.run_outlet_attendance_scheduler"],
+	"hourly": [
+		"custom_hr.services.outlet_scheduler.run_outlet_attendance_scheduler",
+		"custom_hr.services.offshift_attendance.recover_offshift_attendances",
+	],
+}
+
+jinja = {
+	"methods": [
+		"custom_hr.services.payslip_print.payslip_modern_context",
+	],
 }
 
 # ----------------------------------------------------------------------------
@@ -155,8 +165,17 @@ doc_events = {
 			"custom_hr.services.attendance_duration.fill_durations",
 			"custom_hr.services.hourly_leave.fill_attendance_izin",
 			"custom_hr.services.attendance_overtime.fill_attendance_overtime",
+			"custom_hr.services.attendance_grooming.fill_attendance_grooming",
 		],
-		"on_update_after_submit": "custom_hr.services.attendance_overtime.fill_attendance_overtime",
+		"on_update_after_submit": [
+			"custom_hr.services.attendance_overtime.fill_attendance_overtime",
+			"custom_hr.services.attendance_grooming.fill_attendance_grooming",
+		],
+	},
+	"Grooming Check": {
+		"after_insert": "custom_hr.services.attendance_grooming.stamp_grooming_attendances",
+		"on_update": "custom_hr.services.attendance_grooming.stamp_grooming_attendances",
+		"on_trash": "custom_hr.services.attendance_grooming.clear_grooming_attendances",
 	},
 	"Overtime Request": {
 		"on_update": "custom_hr.services.attendance_overtime.stamp_request_attendances",
@@ -178,6 +197,9 @@ doc_events = {
 		"on_cancel": "custom_hr.services.hourly_leave.stamp_attendance_izin",
 		"after_insert": "custom_hr.services.leave_approver.submit_to_approver",
 		"on_update": "custom_hr.services.leave_approver.hand_over_to_approver_2",
+	},
+	"File": {
+		"on_trash": "custom_hr.overrides.leave_application.prevent_removing_last_leave_attachment",
 	},
 	"Shift Request": {
 		"before_validate": "custom_hr.services.employee_scope.validate_shift_request_scope",
@@ -414,6 +436,9 @@ fixtures = [
 					"Leave Type-hanya_department",
 					"Employee Checkin-perjalanan_dinas",
 					"Attendance-perjalanan_dinas",
+					"Attendance-grooming_check",
+					"Attendance-grooming_review_status",
+					"Attendance-nail_review_status",
 					"HR Settings-show_leave_balance_in_mobile_app",
 				],
 			]

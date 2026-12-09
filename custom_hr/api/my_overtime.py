@@ -10,7 +10,7 @@ The employee always comes from the session, never from the payload.
 
 import frappe
 from frappe import _
-from frappe.utils import get_time, nowdate
+from frappe.utils import get_time, getdate, nowdate
 from hrms.api import get_current_employee
 
 from custom_hr.services.employee_scope import (
@@ -69,11 +69,20 @@ def get_my_overtime() -> dict:
 
 
 @frappe.whitelist(methods=["POST"])
-def submit_my_overtime(start_time, end_time, reason, overtime_type=None) -> dict:
-	"""Create an Overtime Request for the logged-in employee, always for today (the server's date)."""
+def submit_my_overtime(start_time, end_time, reason, overtime_type=None, date=None) -> dict:
+	"""Create an Overtime Request for the logged-in employee on the chosen date (defaults to today)."""
 	employee = get_current_employee()
 	if not (reason or "").strip():
 		frappe.throw(_("Alasan lembur wajib diisi."))
+	if date in (None, ""):
+		target_date = nowdate()
+	else:
+		if not isinstance(date, str):
+			frappe.throw(_("Tanggal lembur tidak valid."))
+		try:
+			target_date = str(getdate(date))
+		except Exception:
+			frappe.throw(_("Tanggal lembur tidak valid."))
 	overtime_type = overtime_type or DEFAULT_OVERTIME_TYPE
 	if not isinstance(overtime_type, str) or not frappe.db.exists("Overtime Type", overtime_type):
 		frappe.throw(_("Jenis lembur tidak ditemukan. Pilih jenis lembur yang tersedia."))
@@ -87,7 +96,7 @@ def submit_my_overtime(start_time, end_time, reason, overtime_type=None) -> dict
 		departments=[info.get("department")],
 	)
 	doc = frappe.get_doc({
-		"doctype": "Overtime Request", "outlet": info.outlet, "company": info.company, "date": nowdate(),
+		"doctype": "Overtime Request", "outlet": info.outlet, "company": info.company, "date": target_date,
 		"overtime_type": overtime_type, "start_time": start_time, "end_time": end_time, "reason": reason.strip(),
 		"requested_by": frappe.session.user, "employees": [{"employee": employee}],
 	})

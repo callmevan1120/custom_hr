@@ -15,7 +15,7 @@ from datetime import timedelta
 
 import frappe
 from frappe import _
-from frappe.utils import cint, flt, get_datetime, now_datetime
+from frappe.utils import cint, flt, get_datetime, getdate, now_datetime
 
 from hrms.hr.doctype.employee_checkin.employee_checkin import (
 	EmployeeCheckin as BaseEmployeeCheckin,
@@ -230,15 +230,27 @@ class CustomEmployeeCheckin(BaseEmployeeCheckin):
 
 		Standard HRMS only finalises attendance after the shift ends via the
 		hourly job, so a same-day check-in/out stays invisible to the employee
-		calendar and HR until then.
+		calendar and HR until then. Off-shift check-ins (e.g. weekend overtime
+		or departments without shifts) are finalized via `offshift_attendance`.
 		"""
-		if self.log_type != "OUT" or not self.shift or cint(self.skip_auto_attendance):
+		if self.log_type != "OUT" or cint(self.skip_auto_attendance):
 			return
 		if self.get("attendance_source") == "Outlet":
+			if not self.shift:
+				return
 			frappe.enqueue(
 				"custom_hr.services.outlet_attendance.process_outlet_attendance",
 				queue="short", enqueue_after_commit=True,
 				source_checkin=self.paired_checkin, source_checkout=self.name,
+			)
+			return
+		if not self.shift:
+			frappe.enqueue(
+				"custom_hr.services.offshift_attendance.process_offshift_attendance",
+				queue="short",
+				enqueue_after_commit=True,
+				employee=self.employee,
+				work_date=str(getdate(self.time)),
 			)
 			return
 		frappe.enqueue(

@@ -296,7 +296,8 @@ class LeaveCalendar {
 	// Only the total changes: the end time follows from the start on the server.
 	details_html(item, index) {
 		const escape = value => frappe.utils.escape_html(String(value || ""));
-		if (item.kind !== "overtime" || !item.actions.length || !item.start_time || !item.end_time || item.planned_hours == null) return escape(item.details);
+		const editable = item.can_edit_hours ?? Boolean(item.actions?.length);
+		if (item.kind !== "overtime" || !editable || !item.start_time || !item.end_time || item.planned_hours == null) return escape(item.details);
 		const span = `${item.start_time.slice(0, 5)} – ${item.end_time.slice(0, 5)}`;
 		return `${escape(span)} (<span class="ac-time-wrap" data-index="${index}"><button type="button" class="ac-time" title="${__("Click to change the total hours")}">${escape(item.planned_hours)}</button></span> ${__("hours")})`;
 	}
@@ -316,7 +317,8 @@ class LeaveCalendar {
 		wrap.dataset.done = "1";
 		const item = dialog.approval_items[Number(wrap.dataset.index)];
 		const hours = Number(wrap.querySelector(".ac-hours")?.value);
-		if (item?.kind !== "overtime" || !item.actions.length || !(hours > 0) || hours === Number(item.planned_hours)) {
+		const editable = item?.can_edit_hours ?? Boolean(item?.actions?.length);
+		if (item?.kind !== "overtime" || !editable || !(hours > 0) || hours === Number(item.planned_hours)) {
 			await this.load_day(dialog); // nothing to save: back to the plain text
 			return;
 		}

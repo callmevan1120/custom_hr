@@ -36,11 +36,16 @@ class TestMyOvertimeApi(unittest.TestCase):
 		self.addCleanup(patcher.stop)
 		return patcher.start()
 
-	def test_the_request_is_always_for_today_and_no_date_can_be_sent(self):
+	def test_date_defaults_to_today_and_accepts_a_chosen_date(self):
 		my_overtime.submit_my_overtime("17:00", "19:00", "stok opname")
-		self.assertEqual(self.writer.call_args.args[0]["date"], "2026-10-26")  # the server date
-		with self.assertRaises(TypeError):
-			my_overtime.submit_my_overtime("17:00", "19:00", "stok opname", date="2026-11-02")
+		self.assertEqual(self.writer.call_args.args[0]["date"], "2026-10-26")  # defaults to server date
+		my_overtime.submit_my_overtime("17:00", "19:00", "stok opname", date="2026-11-02")
+		self.assertEqual(self.writer.call_args.args[0]["date"], "2026-11-02")
+		my_overtime.submit_my_overtime("17:00", "19:00", "stok opname", date="2026-10-20")
+		self.assertEqual(self.writer.call_args.args[0]["date"], "2026-10-20")
+		for bad in ("bukan-tanggal", ["2026-11-02"]):
+			with self.subTest(bad=bad), self.assertRaises(frappe.ValidationError):
+				my_overtime.submit_my_overtime("17:00", "19:00", "stok opname", date=bad)
 		with patch("frappe.get_all", return_value=[]):
 			self.assertEqual(my_overtime.get_my_overtime()["date"], "2026-10-26")
 

@@ -115,9 +115,41 @@ class TestAttendanceOvertime(unittest.TestCase):
 
 	def test_clear_request_attendances_excludes_deleted_request(self):
 		doc = frappe._dict(name="LEMBUR-1", date="2026-10-20", employees=[frappe._dict(employee="EMP-1")])
-		with patch.object(svc, "stamp_employee_date") as stamp:
+		with patch.object(svc, "stamp_employee_date") as stamp, patch("frappe.get_all", return_value=[]):
 			svc.clear_request_attendances(doc)
 		stamp.assert_called_once_with("EMP-1", "2026-10-20", exclude_request="LEMBUR-1")
+
+	def test_clear_request_attendances_unlinks_extra_linked_attendance_rows(self):
+		doc = frappe._dict(name="LEMBUR-1", date="2026-10-20", employees=[frappe._dict(employee="EMP-1")])
+		linked = [
+			frappe._dict(name="ATT-OLD", employee="EMP-2", attendance_date="2026-10-19", docstatus=1),
+			frappe._dict(name="ATT-CANC", employee="EMP-3", attendance_date="2026-10-18", docstatus=2),
+		]
+		with (
+			patch.object(svc, "stamp_employee_date") as stamp,
+			patch("frappe.db.has_column", return_value=True),
+			patch("frappe.get_all", return_value=linked),
+			patch("frappe.db.set_value") as set_val,
+		):
+			svc.clear_request_attendances(doc)
+		self.assertEqual(stamp.call_count, 2)
+		stamp.assert_any_call("EMP-1", "2026-10-20", exclude_request="LEMBUR-1")
+		stamp.assert_any_call("EMP-2", "2026-10-19", exclude_request="LEMBUR-1")
+		set_val.assert_called_once_with("Attendance", "ATT-CANC", "overtime_request", None, update_modified=False)
+
+	def test_stamp_request_attendances_clears_removed_employee_from_before_save(self):
+		before = frappe._dict(date="2026-10-20", employees=[frappe._dict(employee="EMP-1"), frappe._dict(employee="EMP-2")])
+		doc = frappe._dict(
+			name="LEMBUR-1",
+			date="2026-10-20",
+			employees=[frappe._dict(employee="EMP-1")],
+			get_doc_before_save=lambda: before,
+		)
+		with patch.object(svc, "stamp_employee_date") as stamp:
+			svc.stamp_request_attendances(doc)
+		self.assertEqual(stamp.call_count, 2)
+		stamp.assert_any_call("EMP-1", "2026-10-20", exclude_request=None)
+		stamp.assert_any_call("EMP-2", "2026-10-20", exclude_request=None)
 
 	def test_sync_existing_attendances_batches_updates_and_skips_matching(self):
 		day = frappe.utils.getdate("2026-10-20")

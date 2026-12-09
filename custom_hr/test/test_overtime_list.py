@@ -42,6 +42,23 @@ class TestOvertimeList(unittest.TestCase):
 		make.assert_not_called()
 		remove.assert_called_once_with("Overtime List", "OTL-EMP-A", ignore_permissions=True, force=True)
 
+	def test_editing_an_approved_request_updates_existing_rows_and_drops_removed_employees(self):
+		doc = request(("EMP-A", "Disetujui"), status="Disetujui")
+		doc.end_time = "21:00:00"
+		doc.planned_hours = 4
+		doc.reason = "revisi jam"
+		with (
+			patch("frappe.get_all", return_value=[frappe._dict(name="OTL-EMP-A", employee="EMP-A"), frappe._dict(name="OTL-EMP-B", employee="EMP-B")]),
+			patch("frappe.db.set_value") as set_val,
+			patch("frappe.delete_doc") as remove,
+		):
+			doc.sync_overtime_list()
+		set_val.assert_called_once()
+		self.assertEqual(set_val.call_args.args[:2], ("Overtime List", "OTL-EMP-A"))
+		self.assertEqual(set_val.call_args.args[2]["planned_hours"], 4)
+		self.assertEqual(set_val.call_args.args[2]["reason"], "revisi jam")
+		remove.assert_called_once_with("Overtime List", "OTL-EMP-B", ignore_permissions=True, force=True)
+
 	def test_deleting_the_request_deletes_its_rows(self):
 		with patch("frappe.db.delete") as delete:
 			request().on_trash()

@@ -116,9 +116,31 @@ def _sync_request(doc, *, exclude_request: str | None = None) -> None:
 		days.append(before.date)
 
 	employees = {row.employee for row in (doc.get("employees") or ()) if row.get("employee")}
+	if before:
+		employees.update(row.employee for row in (before.get("employees") or ()) if row.get("employee"))
+	seen = set()
 	for day in days:
 		for employee in employees:
+			seen.add((employee, getdate(day)))
 			stamp_employee_date(employee, day, exclude_request=exclude_request)
+
+	# On deletion, also clear any Attendance row still directly linked to this request
+	# (e.g. from an earlier date/employee) so Frappe's link check never blocks deleting Overtime Request.
+	if exclude_request and frappe.db.has_column("Attendance", "overtime_request"):
+		linked = frappe.get_all(
+			"Attendance",
+			filters={"overtime_request": exclude_request},
+			fields=["name", "employee", "attendance_date", "docstatus"],
+			ignore_permissions=True,
+		)
+		for row in linked:
+			if row.docstatus == 2:
+				frappe.db.set_value("Attendance", row.name, "overtime_request", None, update_modified=False)
+				continue
+			key = (row.employee, getdate(row.attendance_date))
+			if key not in seen:
+				seen.add(key)
+				stamp_employee_date(row.employee, row.attendance_date, exclude_request=exclude_request)
 
 
 def stamp_request_attendances(doc, method=None) -> None:

@@ -15,6 +15,10 @@
 
 					<form v-else class="bg-white rounded-lg p-4 shadow-sm flex flex-col gap-3" @submit.prevent="send">
 						<label class="flex flex-col gap-1 text-xs text-gray-600">
+							{{ __("Date") }}
+							<input v-model="form.date" type="date" required class="rounded border border-gray-300 px-2 py-2 text-sm text-gray-900" />
+						</label>
+						<label class="flex flex-col gap-1 text-xs text-gray-600">
 							{{ __("Overtime Type") }}
 							<select v-model="form.overtime_type" required class="rounded border border-gray-300 px-2 py-2 text-sm text-gray-900">
 								<option value="" disabled>{{ __("Select overtime type") }}</option>
@@ -63,21 +67,30 @@ const loading = ref(true)
 const loadError = ref("")
 const error = ref("")
 const sending = ref(false)
-const form = reactive({ overtime_type: "", start_time: "", end_time: "", reason: "" }) // always for today: the server sets the date
+const form = reactive({ date: "", overtime_type: "", start_time: "", end_time: "", reason: "" })
 
-const submitResource = createResource({ url: "custom_hr.api.my_overtime.submit_my_overtime", method: "POST", onError() {} })
+let lastSubmitError = null
+const submitResource = createResource({
+	url: "custom_hr.api.my_overtime.submit_my_overtime",
+	method: "POST",
+	onError(err) {
+		lastSubmitError = err
+	},
+})
 
 const maxHours = computed(() => state.value?.overtime_types?.find((type) => type.name === form.overtime_type)?.max_hours || 0)
-const ready = computed(() => form.overtime_type && form.start_time && form.end_time && form.reason.trim() && !sending.value)
+const ready = computed(() => form.date && form.overtime_type && form.start_time && form.end_time && form.reason.trim() && !sending.value)
 
 function message(err, fallback) {
-	return err?.messages?.filter(Boolean).join("\n") || err?.message || fallback
+	const raw = err?.messages?.filter(Boolean).join("\n") || err?.message || fallback
+	return String(raw).replace(/<[^>]*>/g, "").trim() || fallback
 }
 
 async function load() {
 	try {
 		const data = await myOvertime.reload()
-		form.overtime_type ||= data.default_overtime_type || ""
+		form.date ||= data?.date || ""
+		form.overtime_type ||= data?.default_overtime_type || ""
 	} catch (err) {
 		loadError.value = message(err, __("Unable to load overtime."))
 	} finally {
@@ -89,14 +102,19 @@ async function send() {
 	if (!ready.value) return
 	sending.value = true
 	error.value = ""
+	lastSubmitError = null
 	try {
-		await submitResource.submit({ ...form })
+		const data = await submitResource.submit({ ...form })
+		if (lastSubmitError || submitResource.error || !data?.name) {
+			throw lastSubmitError || submitResource.error || new Error(__("Unable to send the overtime request. Try again."))
+		}
 		toast({ title: __("Success"), text: __("Overtime request sent"), icon: "check-circle", position: "bottom-center", iconClasses: "text-green-500" })
-		Object.assign(form, { start_time: "", end_time: "", reason: "" })
+		Object.assign(form, { date: state.value?.date || "", start_time: "", end_time: "", reason: "" })
 		myOvertime.reload()
 		router.back() // the new request shows under My Requests
 	} catch (err) {
 		error.value = message(err, __("Unable to send the overtime request. Try again."))
+		toast({ title: __("Error"), text: error.value, icon: "alert-circle", position: "bottom-center", iconClasses: "text-red-500" })
 	} finally {
 		sending.value = false
 	}

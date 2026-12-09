@@ -15,7 +15,14 @@ from frappe.utils import cint, flt, get_fullname, get_time, getdate
 from hrms.hr.doctype.leave_application.leave_application import get_leave_balance_on
 
 from custom_hr.services.leave_approver import stage_label
-from custom_hr.services.overtime_approval import FINAL_STATES, TIME_EDIT_TOKEN, decide_employee, employee_state, employee_view
+from custom_hr.services.overtime_approval import (
+	FINAL_STATES,
+	TIME_EDIT_TOKEN,
+	can_edit_approved_overtime,
+	decide_employee,
+	employee_state,
+	employee_view,
+)
 from custom_hr.services.overtime_approval import stage_label as overtime_stage_label
 
 TYPES = {"leave": "Leave Application", "overtime": "Overtime Request"}
@@ -171,7 +178,16 @@ def _request(doc, kind, actions, workflow, overtime_row=None, attachments=None):
 		start_text, end_text = _clock_text(doc.start_time), _clock_text(doc.end_time)
 		details = f"{start_text} – {end_text} ({doc.planned_hours} " + _("hours") + ")"
 		description = doc.get("reason") or ""
-		overtime = {"start_time": start_text, "end_time": end_text, "planned_hours": doc.planned_hours, "employee_count": len(doc.employees)}
+		can_edit_hours = bool(actions) or (
+			employee_state(doc, overtime_row) == "Disetujui" and can_edit_approved_overtime()
+		)
+		overtime = {
+			"start_time": start_text,
+			"end_time": end_text,
+			"planned_hours": doc.planned_hours,
+			"employee_count": len(doc.employees),
+			"can_edit_hours": can_edit_hours,
+		}
 	return {
 		"doctype": doc.doctype, "name": doc.name, "kind": kind,
 		"employee": employees[0]["employee"],
@@ -383,7 +399,9 @@ def update_overtime_hours(name, hours, modified):
 		frappe.throw(_("The request has changed. Reload the list before processing."))
 	workflow = _workflow("Overtime Request")
 	pending = [row for row in doc.employees if employee_state(doc, row) not in FINAL_STATES]
-	if not any(_actions(employee_view(doc, row), workflow) for row in pending):
+	is_approver = any(_actions(employee_view(doc, row), workflow) for row in pending)
+	is_approved_editor = doc.status == "Disetujui" and can_edit_approved_overtime()
+	if not is_approver and not is_approved_editor:
 		frappe.throw(_("Hanya approver tahap ini yang dapat mengubah jam lembur."), frappe.PermissionError)
 	before = _hours_label(doc)
 	start = datetime.combine(date.min, get_time(doc.start_time))

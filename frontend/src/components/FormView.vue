@@ -211,7 +211,7 @@
 					@click="formButton === 'Save' ? saveForm() : submitOrCancelForm()"
 					:variant="formButton === 'Cancel' ? 'subtle' : 'solid'"
 					:loading="
-						docList.insert.loading || documentResource?.setValue?.loading
+						isAtomicSubmitting || docList.insert.loading || documentResource?.setValue?.loading
 					"
 				>
 					{{ __(formButton) }}
@@ -410,6 +410,7 @@ let showDeleteDialog = ref(false)
 let showSubmitDialog = ref(false)
 let showCancelDialog = ref(false)
 let isFileUploading = ref(false)
+let isAtomicSubmitting = ref(false)
 let workflow = ref(null)
 
 const formModel = computed({
@@ -497,14 +498,27 @@ const attachedFiles = createResource({
 })
 
 const handleFileSelect = (e) => {
+	const files = [...(e.target.files || [])]
+	e.target.value = ""
+	if (!files.length) return
 	if (props.id) {
-		uploadAllAttachments(props.doctype, props.id, [...e.target.files])
+		uploadAllAttachments(props.doctype, props.id, files)
 	} else {
-		fileAttachments.value.push(...e.target.files)
+		fileAttachments.value.push(...files)
 	}
 }
 
 const handleFileDelete = async (fileObj) => {
+	if (props.id && props.requireAttachment && fileAttachments.value.length <= 1) {
+		toast({
+			title: __("Error"),
+			text: __("Minimal satu lampiran wajib ada pada pengajuan ini. Unggah lampiran pengganti terlebih dahulu."),
+			icon: "alert-circle",
+			position: "bottom-center",
+			iconClasses: "text-red-500",
+		})
+		return
+	}
 	if (fileObj.uploaded) {
 		const fileAttachment = new FileAttachment(fileObj)
 		await fileAttachment.delete()
@@ -514,6 +528,43 @@ const handleFileDelete = async (fileObj) => {
 			(file) => file.name !== fileObj.name
 		)
 	}
+}
+
+function readFileAsDataURL(file) {
+	return new Promise((resolve, reject) => {
+		const reader = new FileReader()
+		reader.onload = () => resolve(String(reader.result || ""))
+		reader.onerror = () => reject(new Error(__("Gagal membaca file lampiran.")))
+		reader.readAsDataURL(file)
+	})
+}
+
+async function encodeAttachmentForAtomicSubmit(file) {
+	const dataUrl = await readFileAsDataURL(file)
+	if (file.type && file.type.startsWith("image/") && file.type !== "image/gif") {
+		try {
+			const img = await new Promise((resolve, reject) => {
+				const el = new Image()
+				el.onload = () => resolve(el)
+				el.onerror = reject
+				el.src = dataUrl
+			})
+			const maxDim = 1600
+			const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1))
+			const w = Math.max(1, Math.round(img.width * scale))
+			const h = Math.max(1, Math.round(img.height * scale))
+			const canvas = document.createElement("canvas")
+			canvas.width = w
+			canvas.height = h
+			canvas.getContext("2d").drawImage(img, 0, 0, w, h)
+			const jpegUrl = canvas.toDataURL("image/jpeg", 0.82)
+			const stem = (file.name || "lampiran").replace(/\.[^.]+$/, "")
+			return { filename: `${stem}.jpg`, content: jpegUrl.split(",")[1] }
+		} catch {
+			// Fall back to raw base64 so server Pillow fallback handles exotic formats
+		}
+	}
+	return { filename: file.name || "lampiran", content: dataUrl.split(",")[1] || "" }
 }
 
 async function uploadAllAttachments(documentType, documentName, attachments) {
@@ -669,8 +720,70 @@ function isFieldReadOnly(field) {
 	)
 }
 
-function handleDocInsert() {
-	if (!validateMandatoryFields()) return
+async function handleDocInsert() {
+	if (isAtomicSubmitting.value) return
+	if (!validateMandatoryFields()) {
+		toast({
+			title: __("Perhatian"),
+			text: formErrorMessage.value,
+			icon: "alert-circle",
+			position: "bottom-center",
+			iconClasses: "text-red-500",
+		})
+		return
+	}
+	if (props.doctype === "Leave Application" && props.requireAttachment) {
+		isAtomicSubmitting.value = true
+		formErrorMessage.value = ""
+		try {
+			const encoded = await Promise.all(
+				fileAttachments.value.map((file) => encodeAttachmentForAtomicSubmit(file))
+			)
+			let submitError = null
+			const atomicCreate = createResource({
+				url: "custom_hr.api.leave.create_leave_with_attachments",
+				onError(err) {
+					submitError = err
+				},
+			})
+			const data = await atomicCreate.submit({
+				doc: formModel.value,
+				attachments: encoded,
+			})
+			if (submitError || atomicCreate.error || !data?.name) {
+				throw submitError || atomicCreate.error || new Error(__("Gagal mengirim pengajuan izin. Periksa koneksi internet dan coba lagi."))
+			}
+			toast({
+				title: __("Success"),
+				text: __("{0} created successfully!", [__(props.doctype)]),
+				icon: "check-circle",
+				position: "bottom-center",
+				iconClasses: "text-green-500",
+			})
+			router.replace({
+				name: `${props.doctype.replace(/\s+/g, "")}DetailView`,
+				params: { id: data.name },
+			})
+		} catch (error) {
+			const raw =
+				error?.messages?.[0] ||
+				error?.exc_type ||
+				error?.message ||
+				__("Gagal mengirim pengajuan izin. Silakan coba lagi.")
+			const msg = String(raw).replace(/<[^>]*>/g, "").trim() || __("Gagal mengirim pengajuan izin. Silakan coba lagi.")
+			formErrorMessage.value = msg
+			toast({
+				title: __("Error"),
+				text: msg,
+				icon: "alert-circle",
+				position: "bottom-center",
+				iconClasses: "text-red-500",
+			})
+		} finally {
+			isAtomicSubmitting.value = false
+		}
+		return
+	}
 	docList.insert.submit(formModel.value)
 }
 
