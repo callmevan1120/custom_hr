@@ -29,12 +29,16 @@ scheduler_events = {
 		"custom_hr.contract_notifications.send_contract_expiry_reminders",
 		"custom_hr.services.leave_auto_allocation.allocate",
 		"custom_hr.services.auto_absence.mark_department_absences",
+		"custom_hr.services.user_activity.purge_old_activity_logs",
 	],
 	"hourly": [
 		"custom_hr.services.outlet_scheduler.run_outlet_attendance_scheduler",
 		"custom_hr.services.offshift_attendance.recover_offshift_attendances",
 	],
 }
+
+before_request = ["custom_hr.services.user_activity.before_request"]
+after_request = ["custom_hr.services.user_activity.after_request"]
 
 jinja = {
 	"methods": [

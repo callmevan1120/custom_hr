@@ -1,6 +1,6 @@
 (() => {
   // ../custom_hr/custom_hr/public/js/custom_hr.bundle.js
-  for (const page of ["employee-attendance-gallery", "outlet-roster"]) {
+  for (const page of ["employee-attendance-gallery", "outlet-roster", "user-activity-monitor"]) {
     try {
       localStorage.removeItem(`_page:${page}`);
     } catch (e) {
@@ -144,4 +144,4 @@
     setTimeout(maybe_show_contract_expiry_popup, 400);
   });
 })();
-//# sourceMappingURL=custom_hr.bundle.QLBEQ3SN.js.map
+//# sourceMappingURL=custom_hr.bundle.73MC5PMO.js.map

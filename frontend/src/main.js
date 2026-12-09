@@ -15,6 +15,7 @@ import { employeeResource } from "@/data/employee"
 
 import dayjs from "@/utils/dayjs"
 import getIonicConfig from "@/utils/ionicConfig"
+import { installGlobalErrorLogging } from "@/utils/activityLogger"
 
 import FrappePushNotification from "../public/frappe-push-notification"
 
@@ -27,6 +28,7 @@ import "./theme/variables.css"
 import "./main.css"
 
 const app = createApp(App)
+installGlobalErrorLogging(app)
 const socket = initSocket()
 
 setConfig("resourceFetcher", frappeRequest)

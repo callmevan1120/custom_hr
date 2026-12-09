@@ -74,6 +74,7 @@ import { settings } from "@/data/settings"
 import { shiftLabel } from "@/data/shiftTimes"
 import { CheckinSubmission, formatSiteDateTime, hasCoordinates, shiftChoiceLabel, shiftChoices, validContext } from "@/utils/checkin"
 import { requireAndroidAttendanceDevice } from "@/utils/androidDevice"
+import { logClientEvent } from "@/utils/activityLogger"
 
 const employee = inject("$employee")
 const socket = inject("$socket")
@@ -177,6 +178,16 @@ async function syncState() {
 		if (!disposed) {
 			context.value = null // Never keep an old action enabled after a failed refresh.
 			contextError.value = message(error)
+			logClientEvent({
+				action: "client.checkin_context_failed",
+				category: "Attendance",
+				level: "Error",
+				summary: contextError.value,
+				error_type: error?.exc_type || error?.name || "ContextError",
+				error_message: contextError.value,
+				reference_doctype: "Employee",
+				reference_name: employeeName,
+			})
 		}
 		return false
 	} finally {
@@ -211,7 +222,19 @@ async function openCheckin() {
 			} catch (error) { verifyError.value = message(error) }
 			finally { faceStatusChecked.value = true }
 		}
-	} catch (error) { contextError.value = message(error) }
+	} catch (error) {
+		contextError.value = message(error)
+		logClientEvent({
+			action: "client.checkin_open_blocked",
+			category: "Attendance",
+			level: "Warning",
+			summary: contextError.value,
+			error_type: error?.code || error?.name || "CheckinBlocked",
+			error_message: contextError.value,
+			reference_doctype: "Employee",
+			reference_name: employeeName,
+		})
+	}
 	finally { opening.value = false }
 }
 
@@ -224,6 +247,15 @@ function fetchLocation() {
 	locationChecking.value = false
 	if (!navigator.geolocation) {
 		locationStatus.value = __("Geolocation is not supported by your current browser")
+		logClientEvent({
+			action: "client.gps_unsupported",
+			category: "Location",
+			level: "Warning",
+			summary: locationStatus.value,
+			error_type: "GeolocationUnsupported",
+			reference_doctype: "Employee",
+			reference_name: employeeName,
+		})
 		return
 	}
 	locationStatus.value = __("Locating...")
@@ -239,12 +271,40 @@ function fetchLocation() {
 			locationValid.value = result?.valid === true
 			locationStatus.value = locationValid.value ? __("Location verified") : __("Unable to verify location. Please retry.")
 		} catch (error) {
-			if (!disposed && sameEmployee.value && modalOpen.value && generation === locationGeneration) locationStatus.value = message(error)
+			if (!disposed && sameEmployee.value && modalOpen.value && generation === locationGeneration) {
+				locationStatus.value = message(error)
+				logClientEvent({
+					action: "client.location_verify_failed",
+					category: "Location",
+					level: "Warning",
+					summary: locationStatus.value,
+					error_type: error?.exc_type || error?.name || "LocationVerifyError",
+					error_message: locationStatus.value,
+					reference_doctype: "Employee",
+					reference_name: employeeName,
+					request_id: submission.pending?.request_id || "",
+					metadata: { latitude: latitude.value, longitude: longitude.value },
+				})
+			}
 		} finally {
 			if (generation === locationGeneration) locationChecking.value = false
 		}
-	}, () => {
-		if (!disposed && modalOpen.value && generation === locationGeneration) locationStatus.value = __("Unable to retrieve your location. Enable location permission and retry.")
+	}, (geoErr) => {
+		if (!disposed && modalOpen.value && generation === locationGeneration) {
+			locationStatus.value = __("Unable to retrieve your location. Enable location permission and retry.")
+			logClientEvent({
+				action: "client.gps_error",
+				category: "Location",
+				level: "Warning",
+				summary: locationStatus.value,
+				error_type: `GeolocationError_${geoErr?.code || "unknown"}`,
+				error_message: geoErr?.message || locationStatus.value,
+				reference_doctype: "Employee",
+				reference_name: employeeName,
+				request_id: submission.pending?.request_id || "",
+				metadata: { code: geoErr?.code ?? null },
+			})
+		}
 	}, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 })
 }
 
@@ -300,6 +360,18 @@ async function submitAttempt() {
 		} else {
 			verifyError.value = message(error)
 			submitError.value = message(error)
+			logClientEvent({
+				action: "client.checkin_submit_failed",
+				category: useFace.value ? "Face" : "Attendance",
+				level: "Error",
+				summary: submitError.value,
+				error_type: error?.exc_type || error?.name || "CheckinSubmitError",
+				error_message: submitError.value,
+				reference_doctype: "Employee Checkin",
+				reference_name: submission.pending?.expected_checkin || "",
+				request_id: submission.pending?.request_id || "",
+				metadata: { log_type: submission.pending?.log_type || "", use_face: Boolean(useFace.value) },
+			})
 			if (!submission.pending) closeModal()
 		}
 	} finally {
