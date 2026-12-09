@@ -1,0 +1,707 @@
+{% set ctx = payslip_modern_context(doc) %}
+
+<style>
+	.print-format {
+		font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+		font-size: 10px;
+		color: #2E1D12;
+		background-color: #FFFFFF;
+		padding: 0 !important;
+		margin: 0 !important;
+		min-height: 0;
+		page-size: A4;
+		orientation: portrait;
+	}
+	@page {
+		size: A4 portrait;
+		margin: 0 0 6mm 0;
+	}
+	.jm-wrap {
+		width: 100%;
+		background-color: #FFFFFF;
+		color: #2E1D12;
+	}
+	.jm-wrap table {
+		width: 100%;
+		border-collapse: collapse;
+		margin: 0;
+	}
+	.print-format .jm-wrap td,
+	.print-format .jm-wrap th {
+		padding: 0;
+		border: none;
+		vertical-align: top;
+	}
+
+	/* Top dual brand bar: Deep Espresso (#4E311D) + JURI Wheat Gold (#F9B828) */
+	.jm-topbar {
+		width: 100%;
+		height: 7px;
+	}
+	.jm-topbar-left {
+		width: 50%;
+		height: 7px;
+		background-color: #4E311D;
+	}
+	.jm-topbar-right {
+		width: 50%;
+		height: 7px;
+		background-color: #F9B828;
+	}
+
+	/* Main body padding */
+	.jm-body {
+		padding: 20px 26px 16px 26px;
+	}
+	.jm-section {
+		margin-bottom: 16px !important;
+	}
+	.jm-section-sm {
+		margin-bottom: 14px !important;
+	}
+
+	/* Header */
+	.jm-header {
+		width: 100%;
+	}
+	.jm-logo {
+		max-width: 78px;
+		max-height: 52px;
+		display: block;
+	}
+	.jm-company-name {
+		font-size: 14.5px;
+		font-weight: 700;
+		color: #4E311D;
+		letter-spacing: 0.2px;
+		line-height: 1.25;
+	}
+	.jm-company-meta {
+		font-size: 8.8px;
+		color: #7A6352;
+		line-height: 1.45;
+		margin-top: 3px;
+	}
+	.jm-title-main {
+		font-size: 15.5px;
+		font-weight: 700;
+		color: #4E311D;
+		letter-spacing: 0.4px;
+		text-align: right;
+		line-height: 1.2;
+	}
+	.jm-title-sub {
+		font-size: 9px;
+		font-weight: 600;
+		color: #A07B5B;
+		letter-spacing: 1px;
+		text-align: right;
+		margin-top: 2px;
+	}
+	.jm-period-text {
+		font-size: 10px;
+		font-weight: 600;
+		color: #4E311D;
+		text-align: right;
+		margin-top: 6px;
+	}
+	.jm-confidential-wrap {
+		text-align: right;
+		margin-top: 6px;
+	}
+	.jm-confidential-badge {
+		display: inline-block;
+		background-color: #8A5D3B;
+		color: #FFFFFF;
+		font-size: 8px;
+		font-weight: 700;
+		letter-spacing: 0.7px;
+		padding: 4px 10px;
+		border-radius: 4px;
+		border-bottom: 2px solid #F9B828;
+	}
+
+	/* Employee Info Card */
+	.jm-card {
+		background-color: #FFFFFF;
+		border: 1px solid #E8DACB;
+		border-radius: 8px;
+	}
+	.jm-emp-card {
+		background-color: #FFFDFB;
+		border: 1px solid #E5D6C5;
+		border-left: 4px solid #8A5D3B;
+		border-radius: 8px;
+		padding: 14px 16px;
+		box-shadow: 0 1px 4px rgba(78, 49, 29, 0.06);
+	}
+	.jm-info-label {
+		font-size: 8.5px;
+		color: #8A7260;
+		line-height: 1.3;
+	}
+	.jm-info-value {
+		font-size: 10px;
+		font-weight: 700;
+		color: #2E1D12;
+		line-height: 1.35;
+		margin-top: 2px;
+	}
+	.jm-info-sub {
+		font-size: 8.8px;
+		font-weight: 600;
+		color: #5C4433;
+		line-height: 1.3;
+		margin-top: 1px;
+	}
+	.print-format .jm-wrap .jm-qr-cell {
+		width: 104px;
+		border-left: 1px solid #EADCCF !important;
+		padding-left: 12px !important;
+		text-align: center;
+		vertical-align: middle !important;
+	}
+	.jm-qr-img {
+		width: 68px;
+		height: 68px;
+		display: block;
+		margin: 0 auto 4px auto;
+		border: 1px solid #EFE3D5;
+		border-radius: 4px;
+		padding: 2px;
+		background-color: #FFFFFF;
+	}
+	.jm-qr-caption {
+		font-size: 7.5px;
+		color: #8A7260;
+		line-height: 1.25;
+	}
+
+	/* 4 KPI Stat Cards */
+	.jm-kpi-card {
+		background-color: #FFFFFF;
+		border: 1px solid #E5D6C5;
+		border-radius: 8px;
+		padding: 10px 12px;
+		box-shadow: 0 1px 3px rgba(78, 49, 29, 0.05);
+	}
+	.jm-kpi-icon {
+		width: 30px;
+		height: 30px;
+		border-radius: 50%;
+		text-align: center;
+		vertical-align: middle !important;
+	}
+	.jm-kpi-icon-wheat {
+		background-color: #FEF4DC;
+	}
+	.jm-kpi-icon-present {
+		background-color: #EEF6E8;
+	}
+	.jm-kpi-icon-leave {
+		background-color: #F6EFE7;
+	}
+	.jm-kpi-icon-ot {
+		background-color: #FDF1D6;
+	}
+	.jm-kpi-label {
+		font-size: 8.5px;
+		color: #8A7260;
+		line-height: 1.25;
+	}
+	.jm-kpi-value {
+		font-size: 11px;
+		font-weight: 700;
+		color: #2E1D12;
+		line-height: 1.3;
+		margin-top: 1px;
+	}
+
+	/* Earnings & Deductions Cards */
+	.jm-panel {
+		border: 1px solid #E5D6C5;
+		border-radius: 8px;
+		overflow: hidden;
+		background-color: #FFFFFF;
+		box-shadow: 0 1px 4px rgba(78, 49, 29, 0.06);
+	}
+	.jm-panel-head-earn {
+		background-color: #8A5D3B;
+		color: #FFFFFF;
+		font-size: 9.8px;
+		font-weight: 700;
+		letter-spacing: 0.4px;
+		padding: 10px 15px;
+		border-bottom: 2.5px solid #F9B828;
+	}
+	.jm-panel-head-ded {
+		background-color: #5C3D28;
+		color: #FFFFFF;
+		font-size: 9.8px;
+		font-weight: 700;
+		letter-spacing: 0.4px;
+		padding: 10px 15px;
+		border-bottom: 2.5px solid #C85A32;
+	}
+	.jm-panel-body {
+		padding: 8px 15px 12px 15px;
+	}
+	.print-format .jm-wrap .jm-line-row td {
+		padding: 5.5px 0 !important;
+		border-bottom: 1px solid #F1E6D9 !important;
+		font-size: 9.4px;
+		vertical-align: middle !important;
+	}
+	.print-format .jm-wrap .jm-filler-row td {
+		padding: 5.5px 0 !important;
+		border-bottom: 1px solid transparent !important;
+		font-size: 9.4px;
+	}
+	.jm-line-name {
+		color: #3D2B1F;
+	}
+	.jm-line-qty {
+		color: #9A7D65;
+		font-size: 8.2px;
+		margin-left: 3px;
+	}
+	.jm-line-amt {
+		text-align: right;
+		font-weight: 600;
+		color: #2E1D12;
+		white-space: nowrap;
+		width: 105px;
+	}
+	.print-format .jm-wrap .jm-empty-row td {
+		padding: 14px 0 !important;
+		color: #9A8575;
+		font-style: italic;
+		font-size: 9px;
+		text-align: center;
+	}
+	.print-format .jm-wrap .jm-total-earn td {
+		padding: 9px 0 2px 0 !important;
+		border-top: 1.5px solid #8A5D3B !important;
+		font-size: 10px;
+		font-weight: 700;
+		color: #8A5D3B;
+	}
+	.print-format .jm-wrap .jm-total-ded td {
+		padding: 9px 0 2px 0 !important;
+		border-top: 1.5px solid #5C3D28 !important;
+		font-size: 10px;
+		font-weight: 700;
+		color: #4E311D;
+	}
+
+	/* Take Home Pay Banner */
+	.jm-thp-banner {
+		background-color: #4E311D;
+		border-top: 3px solid #F9B828;
+		border-radius: 9px;
+		padding: 17px 22px;
+		text-align: center;
+		box-shadow: 0 2px 6px rgba(78, 49, 29, 0.14);
+	}
+	.jm-thp-label {
+		font-size: 9.2px;
+		font-weight: 700;
+		letter-spacing: 0.9px;
+		color: #F9D98A;
+		text-transform: uppercase;
+	}
+	.jm-thp-amount {
+		font-size: 26px;
+		font-weight: 700;
+		color: #FFFFFF;
+		letter-spacing: 0.4px;
+		margin: 6px 0 6px 0;
+		line-height: 1.15;
+	}
+	.jm-thp-words {
+		font-size: 9px;
+		color: #E7D6C5;
+		font-style: italic;
+	}
+
+	/* Footer Notes & Signatures */
+	.jm-note-box {
+		background-color: #FAF4EC;
+		border: 1px solid #E5D6C5;
+		border-left: 3px solid #F9B828;
+		border-radius: 7px;
+		padding: 12px 14px;
+	}
+	.jm-note-title {
+		font-size: 9.3px;
+		font-weight: 700;
+		color: #4E311D;
+		margin-bottom: 5px;
+	}
+	.jm-note-text {
+		font-size: 8.6px;
+		color: #6B5544;
+		line-height: 1.5;
+	}
+	.print-format .jm-wrap td.jm-sig-cell {
+		text-align: center;
+		vertical-align: bottom !important;
+		font-size: 9px;
+		color: #4E311D;
+		padding: 0 12px !important;
+	}
+	.jm-sig-date {
+		font-size: 8.8px;
+		color: #6B5544;
+		margin-bottom: 3px;
+	}
+	.jm-sig-role-top {
+		font-size: 8.8px;
+		color: #6B5544;
+	}
+	.jm-sig-space {
+		height: 44px;
+	}
+	.jm-sig-line {
+		border-top: 1px solid #CBB9A6;
+		padding-top: 5px;
+		font-size: 9px;
+		font-weight: 700;
+		color: #4E311D;
+	}
+
+	/* Bottom confidentiality footer */
+	.jm-bottom-foot {
+		border-top: 1px solid #EFE3D5;
+		padding-top: 8px;
+		text-align: center;
+		font-size: 8px;
+		color: #9A8575;
+		letter-spacing: 0.2px;
+	}
+
+	.jm-avoid-break {
+		page-break-inside: avoid;
+	}
+</style>
+
+<div class="jm-wrap">
+	<!-- Dual Brand Top Accent Bar -->
+	<table class="jm-topbar">
+		<tr>
+			<td class="jm-topbar-left"></td>
+			<td class="jm-topbar-right"></td>
+		</tr>
+	</table>
+
+	<div class="jm-body">
+		<!-- Header -->
+		<div class="jm-section">
+			<table class="jm-header">
+				<tr>
+					<td style="width: 60%; vertical-align: middle;">
+						<table>
+							<tr>
+								{% if ctx.company_logo %}
+								<td style="width: 86px; vertical-align: middle; padding-right: 12px !important;">
+									<img src="{{ ctx.company_logo | e }}" class="jm-logo" alt="Logo">
+								</td>
+								{% endif %}
+								<td style="vertical-align: middle;">
+									<div class="jm-company-name">{{ ctx.company_name | e }}</div>
+									{% if ctx.address_line %}
+									<div class="jm-company-meta">{{ ctx.address_line | e }}</div>
+									{% endif %}
+									{% if ctx.contact_line %}
+									<div class="jm-company-meta">{{ ctx.contact_line | e }}</div>
+									{% endif %}
+								</td>
+							</tr>
+						</table>
+					</td>
+					<td style="width: 40%; vertical-align: top;">
+						<div class="jm-title-main">SLIP GAJI KARYAWAN</div>
+						<div class="jm-title-sub">PAYSLIP</div>
+						<div class="jm-period-text">Periode: {{ ctx.periode_label | e }}</div>
+						<div class="jm-confidential-wrap">
+							<span class="jm-confidential-badge">[ RAHASIA / CONFIDENTIAL ]</span>
+						</div>
+					</td>
+				</tr>
+			</table>
+		</div>
+
+		<!-- Employee Info + QR Verification Card -->
+		<div class="jm-section-sm jm-avoid-break">
+			<div class="jm-emp-card">
+				<table style="table-layout: fixed;">
+					<tr>
+						<td style="padding-right: 12px !important;">
+							<table style="table-layout: fixed;">
+								<tr>
+									<td style="width: 20%; padding-bottom: 12px !important; padding-right: 8px !important;">
+										<div class="jm-info-label">NIP:</div>
+										<div class="jm-info-value">{{ ctx.nip | e }}</div>
+									</td>
+									<td style="width: 26%; padding-bottom: 12px !important; padding-right: 8px !important;">
+										<div class="jm-info-label">Nama:</div>
+										<div class="jm-info-value">{{ ctx.employee_name | e }}</div>
+									</td>
+									<td style="width: 27%; padding-bottom: 12px !important; padding-right: 8px !important;">
+										<div class="jm-info-label">Jabatan:</div>
+										<div class="jm-info-value">{{ ctx.designation | e }}</div>
+									</td>
+									<td style="width: 27%; padding-bottom: 12px !important;">
+										<div class="jm-info-label">{{ ctx.org_label | e }}:</div>
+										<div class="jm-info-value">{{ ctx.org_value | e }}</div>
+									</td>
+								</tr>
+								<tr>
+									<td style="padding-right: 8px !important;">
+										<div class="jm-info-label">Status PTKP:</div>
+										<div class="jm-info-value">{{ ctx.ptkp_code | e }}</div>
+									</td>
+									<td style="padding-right: 8px !important;">
+										<div class="jm-info-label">Metode:</div>
+										<div class="jm-info-value">{{ ctx.payment_mode | e }}</div>
+									</td>
+									<td style="padding-right: 8px !important;">
+										<div class="jm-info-label">Bank:</div>
+										<div class="jm-info-value">{{ ctx.bank_display | e }}</div>
+										{% if ctx.has_bank %}
+										<div class="jm-info-sub">(a.n. {{ ctx.employee_name | e }})</div>
+										{% endif %}
+									</td>
+									<td>
+										<div class="jm-info-label">Tanggal Cetak:</div>
+										<div class="jm-info-value">{{ ctx.tanggal_cetak_short | e }}</div>
+									</td>
+								</tr>
+							</table>
+						</td>
+						{% if ctx.qr_data_uri %}
+						<td class="jm-qr-cell">
+							<img src="{{ ctx.qr_data_uri }}" class="jm-qr-img" alt="QR Verifikasi">
+							<div class="jm-qr-caption">Verifikasi Digital<br>QR Code</div>
+						</td>
+						{% endif %}
+					</tr>
+				</table>
+			</div>
+		</div>
+
+		<!-- 4 KPI Summary Cards -->
+		<div class="jm-section-sm jm-avoid-break">
+			<table style="table-layout: fixed;">
+				<tr>
+					<td style="width: 23.5%;">
+						<div class="jm-kpi-card">
+							<table>
+								<tr>
+									<td class="jm-kpi-icon jm-kpi-icon-wheat" style="width: 30px;">
+										<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#8A5D3B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+											<rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+											<line x1="16" y1="2" x2="16" y2="6"></line>
+											<line x1="8" y1="2" x2="8" y2="6"></line>
+											<line x1="3" y1="10" x2="21" y2="10"></line>
+										</svg>
+									</td>
+									<td style="padding-left: 9px !important; vertical-align: middle;">
+										<div class="jm-kpi-label">Hari Kerja:</div>
+										<div class="jm-kpi-value">{{ ctx.hari_kerja_text | e }}</div>
+									</td>
+								</tr>
+							</table>
+						</div>
+					</td>
+					<td style="width: 2%;"></td>
+					<td style="width: 23.5%;">
+						<div class="jm-kpi-card">
+							<table>
+								<tr>
+									<td class="jm-kpi-icon jm-kpi-icon-present" style="width: 30px;">
+										<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#4D7C2C" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+											<polyline points="20 6 9 17 4 12"></polyline>
+										</svg>
+									</td>
+									<td style="padding-left: 9px !important; vertical-align: middle;">
+										<div class="jm-kpi-label">Hadir:</div>
+										<div class="jm-kpi-value">{{ ctx.hadir_text | e }}</div>
+									</td>
+								</tr>
+							</table>
+						</div>
+					</td>
+					<td style="width: 2%;"></td>
+					<td style="width: 23.5%;">
+						<div class="jm-kpi-card">
+							<table>
+								<tr>
+									<td class="jm-kpi-icon jm-kpi-icon-leave" style="width: 30px;">
+										<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#7A6352" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+											<rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+											<line x1="16" y1="2" x2="16" y2="6"></line>
+											<line x1="8" y1="2" x2="8" y2="6"></line>
+											<line x1="9" y1="15" x2="15" y2="15"></line>
+										</svg>
+									</td>
+									<td style="padding-left: 9px !important; vertical-align: middle;">
+										<div class="jm-kpi-label">Cuti / Izin:</div>
+										<div class="jm-kpi-value">{{ ctx.cuti_text | e }}</div>
+									</td>
+								</tr>
+							</table>
+						</div>
+					</td>
+					<td style="width: 2%;"></td>
+					<td style="width: 23.5%;">
+						<div class="jm-kpi-card">
+							<table>
+								<tr>
+									<td class="jm-kpi-icon jm-kpi-icon-ot" style="width: 30px;">
+										<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#C5810E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+											<circle cx="12" cy="12" r="9"></circle>
+											<polyline points="12 7 12 12 15.5 14"></polyline>
+										</svg>
+									</td>
+									<td style="padding-left: 9px !important; vertical-align: middle;">
+										<div class="jm-kpi-label">Lembur:</div>
+										<div class="jm-kpi-value">{{ ctx.lembur_text | e }}</div>
+									</td>
+								</tr>
+							</table>
+						</div>
+					</td>
+				</tr>
+			</table>
+		</div>
+
+		<!-- Earnings & Deductions Two-Column Cards -->
+		{% set max_rows = [ctx.earnings | length, ctx.deductions | length, 1] | max %}
+		<div class="jm-section">
+			<table style="table-layout: fixed;">
+				<tr>
+					<!-- PENDAPATAN -->
+					<td style="width: 48.5%;">
+						<div class="jm-panel">
+							<div class="jm-panel-head-earn">PENDAPATAN (EARNINGS)</div>
+							<div class="jm-panel-body">
+								<table>
+									{% if ctx.earnings %}
+										{% for row in ctx.earnings %}
+										<tr class="jm-line-row">
+											<td class="jm-line-name">
+												{{ row.label | e }}
+												{% if row.qty_note %}<span class="jm-line-qty">{{ row.qty_note | e }}</span>{% endif %}
+											</td>
+											<td class="jm-line-amt">{{ row.amount_formatted | e }}</td>
+										</tr>
+										{% endfor %}
+										{% for _ in range(max_rows - (ctx.earnings | length)) %}
+										<tr class="jm-filler-row">
+											<td>&nbsp;</td>
+											<td>&nbsp;</td>
+										</tr>
+										{% endfor %}
+									{% else %}
+										<tr class="jm-empty-row">
+											<td colspan="2">Tidak ada komponen pendapatan</td>
+										</tr>
+									{% endif %}
+									<tr class="jm-total-earn">
+										<td>TOTAL PENDAPATAN (A)</td>
+										<td style="text-align: right; white-space: nowrap;">{{ ctx.gross_pay_formatted | e }}</td>
+									</tr>
+								</table>
+							</div>
+						</div>
+					</td>
+					<td style="width: 3%;"></td>
+					<!-- POTONGAN -->
+					<td style="width: 48.5%;">
+						<div class="jm-panel">
+							<div class="jm-panel-head-ded">POTONGAN (DEDUCTIONS)</div>
+							<div class="jm-panel-body">
+								<table>
+									{% if ctx.deductions %}
+										{% for row in ctx.deductions %}
+										<tr class="jm-line-row">
+											<td class="jm-line-name">
+												{{ row.label | e }}
+												{% if row.qty_note %}<span class="jm-line-qty">{{ row.qty_note | e }}</span>{% endif %}
+											</td>
+											<td class="jm-line-amt">{{ row.amount_formatted | e }}</td>
+										</tr>
+										{% endfor %}
+										{% for _ in range(max_rows - (ctx.deductions | length)) %}
+										<tr class="jm-filler-row">
+											<td>&nbsp;</td>
+											<td>&nbsp;</td>
+										</tr>
+										{% endfor %}
+									{% else %}
+										<tr class="jm-empty-row">
+											<td colspan="2">Tidak ada potongan pada periode ini</td>
+										</tr>
+										{% for _ in range(max_rows - 1) %}
+										<tr class="jm-filler-row">
+											<td>&nbsp;</td>
+											<td>&nbsp;</td>
+										</tr>
+										{% endfor %}
+									{% endif %}
+									<tr class="jm-total-ded">
+										<td>TOTAL POTONGAN (B)</td>
+										<td style="text-align: right; white-space: nowrap;">{{ ctx.total_deduction_formatted | e }}</td>
+									</tr>
+								</table>
+							</div>
+						</div>
+					</td>
+				</tr>
+			</table>
+		</div>
+
+		<!-- Take Home Pay Hero Banner -->
+		<div class="jm-section jm-avoid-break">
+			<div class="jm-thp-banner">
+				<div class="jm-thp-label">TOTAL PENERIMAAN BERSIH / TAKE HOME PAY (A - B)</div>
+				<div class="jm-thp-amount">{{ ctx.payable_formatted | e }}</div>
+				<div class="jm-thp-words">Terbilang: {{ ctx.terbilang | e }}</div>
+			</div>
+		</div>
+
+		<!-- Notes & Signatures -->
+		<div class="jm-section-sm jm-avoid-break">
+			<table style="table-layout: fixed;">
+				<tr>
+					<td style="width: 46%; padding-right: 16px !important; vertical-align: middle;">
+						<div class="jm-note-box">
+							<div class="jm-note-title">Catatan:</div>
+							<div class="jm-note-text">
+								Dokumen ini diterbitkan secara elektronik oleh HRIS {{ ctx.company_name | e }} dan sah tanpa tanda tangan basah. Bersifat rahasia.
+							</div>
+						</div>
+					</td>
+					<td class="jm-sig-cell" style="width: 27%;">
+						<div class="jm-sig-date">&nbsp;</div>
+						<div class="jm-sig-role-top">Diterima Oleh,</div>
+						<div class="jm-sig-space"></div>
+						<div class="jm-sig-line">( {{ ctx.employee_name | e }} )</div>
+					</td>
+					<td class="jm-sig-cell" style="width: 27%;">
+						<div class="jm-sig-date">{{ ctx.lokasi | e }}, {{ ctx.tanggal_cetak_full | e }}</div>
+						<div class="jm-sig-role-top">Disetujui Oleh,</div>
+						<div class="jm-sig-space"></div>
+						<div class="jm-sig-line">( HR &amp; Payroll Department )</div>
+					</td>
+				</tr>
+			</table>
+		</div>
+
+		<!-- Bottom Confidentiality Line -->
+		<div class="jm-bottom-foot">
+			Dokumen Internal Rahasia &bull; {{ ctx.company_name | e }}{% if ctx.slip_name %} &bull; {{ ctx.slip_name | e }}{% endif %}
+		</div>
+	</div>
+</div>

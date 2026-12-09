@@ -24,6 +24,10 @@ def _sample_rows():
 			leave_type=None,
 			leave_application=None,
 			perjalanan_dinas="PD-2026-12-0001",
+			grooming_check="GRM-EMP-001-2026-12-01",
+			grooming_status="Sesuai",
+			nail_review_status="Tidak Sesuai",
+			grooming_note="Kuku: Panjang",
 		),
 		frappe._dict(
 			attendance="HR-ATT-0002",
@@ -38,6 +42,10 @@ def _sample_rows():
 			leave_type=None,
 			leave_application=None,
 			perjalanan_dinas=None,
+			grooming_check="GRM-EMP-001-2026-12-02",
+			grooming_status="Tidak Sesuai",
+			nail_review_status="Sesuai",
+			grooming_note="Sepatu belum hitam",
 		),
 		frappe._dict(
 			attendance="HR-ATT-0003",
@@ -107,6 +115,11 @@ class TestLaporanAttendance(unittest.TestCase):
 				"half_day",
 				"business_trip",
 				"attendance_rate",
+				"grooming_sesuai",
+				"grooming_tidak_sesuai",
+				"grooming_menunggu",
+				"nail_sesuai",
+				"nail_tidak_sesuai",
 			],
 		)
 		# Sorted alphabetically by employee_name: Ani Wijaya then Budi Santoso
@@ -118,11 +131,13 @@ class TestLaporanAttendance(unittest.TestCase):
 			(2, 1, 0, 1, 0, 0),
 		)
 		self.assertEqual(ani.attendance_rate, 50.0)
+		self.assertEqual((ani.grooming_sesuai, ani.grooming_tidak_sesuai, ani.nail_sesuai, ani.nail_tidak_sesuai), (0, 0, 0, 0))
 
 		self.assertEqual(
 			(budi.total_days, budi.present, budi.absent, budi.on_leave, budi.half_day, budi.business_trip),
 			(3, 1, 1, 0, 1, 1),
 		)
+		self.assertEqual((budi.grooming_sesuai, budi.grooming_tidak_sesuai, budi.grooming_menunggu, budi.nail_sesuai, budi.nail_tidak_sesuai), (1, 1, 0, 1, 1))
 		# (1 present + 0.5 half_day) / 3 = 50.0%
 		self.assertEqual(budi.attendance_rate, 50.0)
 
@@ -154,11 +169,19 @@ class TestLaporanAttendance(unittest.TestCase):
 				"leave_type",
 				"perjalanan_dinas",
 				"leave_application",
+				"grooming_status",
+				"nail_review_status",
+				"grooming_note",
+				"grooming_check",
 			],
 		)
 		self.assertEqual(len(data), 5)
 		self.assertEqual(data[0].attendance, "HR-ATT-0001")
 		self.assertEqual(data[0].perjalanan_dinas, "PD-2026-12-0001")
+		self.assertEqual(data[0].grooming_status, "Sesuai")
+		self.assertEqual(data[0].nail_review_status, "Tidak Sesuai")
+		self.assertEqual(data[0].grooming_note, "Kuku: Panjang")
+		self.assertEqual(data[0].grooming_check, "GRM-EMP-001-2026-12-01")
 		self.assertEqual(data[3].leave_type, "Cuti Tahunan")
 		self.assertEqual(data[3].leave_application, "HR-LAP-0001")
 
@@ -202,7 +225,7 @@ class TestLaporanAttendance(unittest.TestCase):
 			)
 		]
 
-		with patch.object(frappe.db, "sql", side_effect=[raw_rows, trips]), patch.object(
+		with patch.object(frappe.db, "sql", side_effect=[raw_rows, trips, []]), patch.object(
 			frappe.db, "exists", return_value=True
 		):
 			filtered = report._fetch_attendance_rows(
@@ -216,6 +239,65 @@ class TestLaporanAttendance(unittest.TestCase):
 		self.assertEqual(len(filtered), 1)
 		self.assertEqual(filtered[0].attendance, "HR-ATT-10")
 		self.assertEqual(filtered[0].perjalanan_dinas, "PD-2026-12-0099")
+
+	def test_grooming_attachment_and_filter(self):
+		raw_rows = [
+			frappe._dict(
+				attendance="HR-ATT-20",
+				attendance_date=datetime.date(2026, 12, 5),
+				employee="EMP-020",
+				employee_name="Dewi",
+				department="Operasional - ROPI",
+				outlet="Outlet C",
+				employee_outlet="Outlet C",
+				shift="Pagi",
+				status="Present",
+				leave_type=None,
+				leave_application=None,
+				perjalanan_dinas="PD-1",
+			),
+			frappe._dict(
+				attendance="HR-ATT-21",
+				attendance_date=datetime.date(2026, 12, 6),
+				employee="EMP-020",
+				employee_name="Dewi",
+				department="Operasional - ROPI",
+				outlet="Outlet C",
+				employee_outlet="Outlet C",
+				shift="Pagi",
+				status="Present",
+				leave_type=None,
+				leave_application=None,
+				perjalanan_dinas="PD-1",
+			),
+		]
+		checks = [
+			frappe._dict(
+				name="GRM-EMP-020-2026-12-05",
+				employee="EMP-020",
+				grooming_date=datetime.date(2026, 12, 5),
+				review_status="Tidak Sesuai",
+				review_note="Atribut tidak lengkap",
+				nail_review_status="Sesuai",
+				nail_review_note=None,
+			)
+		]
+		with patch.object(frappe.db, "sql", side_effect=[raw_rows, checks]), patch.object(
+			frappe.db, "exists", return_value=True
+		):
+			filtered = report._fetch_attendance_rows(
+				frappe._dict(
+					from_date="2026-12-01",
+					to_date="2026-12-31",
+					grooming_status="Tidak Sesuai",
+				)
+			)
+
+		self.assertEqual(len(filtered), 1)
+		self.assertEqual(filtered[0].grooming_check, "GRM-EMP-020-2026-12-05")
+		self.assertEqual(filtered[0].grooming_status, "Tidak Sesuai")
+		self.assertEqual(filtered[0].nail_review_status, "Sesuai")
+		self.assertEqual(filtered[0].grooming_note, "Atribut tidak lengkap")
 
 	def test_navigation_patch_is_idempotent(self):
 		sb = frappe.get_doc(

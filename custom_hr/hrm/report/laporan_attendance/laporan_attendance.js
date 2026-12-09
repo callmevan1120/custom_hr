@@ -56,6 +56,12 @@ frappe.query_reports["Laporan Attendance"] = {
 			fieldtype: "Select",
 			options: "\nPresent\nAbsent\nOn Leave\nHalf Day\nPerjalanan Dinas",
 		},
+		{
+			fieldname: "grooming_status",
+			label: __("Review Grooming"),
+			fieldtype: "Select",
+			options: "\nSesuai\nTidak Sesuai\nMenunggu\nBelum Grooming",
+		},
 	],
 
 	formatter: function (value, row, column, data, default_formatter) {
@@ -75,7 +81,26 @@ frappe.query_reports["Laporan Attendance"] = {
 			return `<span class="indicator-pill ${color}">${frappe.utils.escape_html(__(data.status))}</span>`;
 		}
 
-		if (column.fieldname === "absent" && cint(data.absent) > 0) {
+		if (
+			(column.fieldname === "grooming_status" || column.fieldname === "nail_review_status") &&
+			data[column.fieldname]
+		) {
+			const gColors = {
+				Sesuai: "green",
+				"Tidak Sesuai": "red",
+				Menunggu: "orange",
+			};
+			const gVal = data[column.fieldname];
+			const gColor = gColors[gVal] || "gray";
+			return `<span class="indicator-pill ${gColor}">${frappe.utils.escape_html(__(gVal))}</span>`;
+		}
+
+		if (
+			(column.fieldname === "absent" ||
+				column.fieldname === "grooming_tidak_sesuai" ||
+				column.fieldname === "nail_tidak_sesuai") &&
+			cint(data[column.fieldname]) > 0
+		) {
 			return `<span style="color: var(--red-600); font-weight: 600;">${value}</span>`;
 		}
 

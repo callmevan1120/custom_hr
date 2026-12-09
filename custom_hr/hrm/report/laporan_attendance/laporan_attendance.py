@@ -12,6 +12,7 @@ from frappe.utils import getdate
 VIEW_SUMMARY = "Rekap per Karyawan"
 VIEW_DETAIL = "Detail Harian"
 STATUS_BUSINESS_TRIP = "Perjalanan Dinas"
+GROOMING_MISSING = "Belum Grooming"
 
 
 def execute(filters=None):
@@ -96,6 +97,16 @@ def get_columns(view_mode=VIEW_SUMMARY):
 				"options": "Leave Application",
 				"width": 155,
 			},
+			{"fieldname": "grooming_status", "label": _("Review Grooming"), "fieldtype": "Data", "width": 130},
+			{"fieldname": "nail_review_status", "label": _("Review Kuku"), "fieldtype": "Data", "width": 120},
+			{"fieldname": "grooming_note", "label": _("Catatan Grooming"), "fieldtype": "Data", "width": 180},
+			{
+				"fieldname": "grooming_check",
+				"label": _("Dokumen Grooming"),
+				"fieldtype": "Link",
+				"options": "Grooming Check",
+				"width": 175,
+			},
 		]
 
 	return [
@@ -128,6 +139,16 @@ def get_columns(view_mode=VIEW_SUMMARY):
 		{"fieldname": "half_day", "label": _("Half Day"), "fieldtype": "Int", "width": 90},
 		{"fieldname": "business_trip", "label": _("Dinas"), "fieldtype": "Int", "width": 80},
 		{"fieldname": "attendance_rate", "label": _("% Kehadiran"), "fieldtype": "Percent", "width": 110},
+		{"fieldname": "grooming_sesuai", "label": _("Grooming Sesuai"), "fieldtype": "Int", "width": 125},
+		{
+			"fieldname": "grooming_tidak_sesuai",
+			"label": _("Grooming Tidak Sesuai"),
+			"fieldtype": "Int",
+			"width": 150,
+		},
+		{"fieldname": "grooming_menunggu", "label": _("Grooming Menunggu"), "fieldtype": "Int", "width": 135},
+		{"fieldname": "nail_sesuai", "label": _("Kuku Sesuai"), "fieldtype": "Int", "width": 105},
+		{"fieldname": "nail_tidak_sesuai", "label": _("Kuku Tidak Sesuai"), "fieldtype": "Int", "width": 135},
 	]
 
 
@@ -188,11 +209,69 @@ def _fetch_attendance_rows(filters):
 		return []
 
 	_attach_business_trip_fallback(rows)
+	_attach_grooming_reviews(rows)
 
 	if status_filter == STATUS_BUSINESS_TRIP:
 		rows = [row for row in rows if row.get("perjalanan_dinas")]
 
+	grooming_filter = filters.get("grooming_status")
+	if grooming_filter:
+		if grooming_filter == GROOMING_MISSING:
+			rows = [row for row in rows if not row.get("grooming_check")]
+		else:
+			rows = [row for row in rows if row.get("grooming_status") == grooming_filter]
+
 	return rows
+
+
+def _attach_grooming_reviews(rows):
+	"""Attach Grooming Check review status (body & nail) matched by (employee, attendance_date)."""
+	if not rows or not frappe.db.exists("DocType", "Grooming Check"):
+		return
+
+	employees = tuple({row.employee for row in rows if row.employee})
+	if not employees:
+		return
+
+	min_date = min(getdate(row.attendance_date) for row in rows)
+	max_date = max(getdate(row.attendance_date) for row in rows)
+
+	checks = frappe.db.sql(
+		"""
+		SELECT
+			name,
+			employee,
+			grooming_date,
+			review_status,
+			review_note,
+			nail_review_status,
+			nail_review_note
+		FROM `tabGrooming Check`
+		WHERE employee IN %s
+			AND grooming_date BETWEEN %s AND %s
+		""",
+		(employees, min_date, max_date),
+		as_dict=True,
+	)
+	by_key = {(c.employee, getdate(c.grooming_date)): c for c in checks}
+
+	for row in rows:
+		check = by_key.get((row.employee, getdate(row.attendance_date)))
+		if not check:
+			row.grooming_check = None
+			row.grooming_status = None
+			row.nail_review_status = None
+			row.grooming_note = None
+			continue
+		row.grooming_check = check.name
+		row.grooming_status = check.review_status or None
+		row.nail_review_status = check.nail_review_status or None
+		notes = []
+		if (check.review_note or "").strip():
+			notes.append(check.review_note.strip())
+		if (check.nail_review_note or "").strip():
+			notes.append(f"Kuku: {check.nail_review_note.strip()}")
+		row.grooming_note = " | ".join(notes) if notes else None
 
 
 def _attach_business_trip_fallback(rows):
@@ -254,6 +333,10 @@ def _build_detail_rows(rows):
 			leave_type=row.leave_type,
 			perjalanan_dinas=row.perjalanan_dinas,
 			leave_application=row.leave_application,
+			grooming_status=row.get("grooming_status"),
+			nail_review_status=row.get("nail_review_status"),
+			grooming_note=row.get("grooming_note"),
+			grooming_check=row.get("grooming_check"),
 		)
 		for row in rows
 	]
@@ -277,6 +360,11 @@ def _build_summary_rows(rows):
 				half_day=0,
 				business_trip=0,
 				attendance_rate=0.0,
+				grooming_sesuai=0,
+				grooming_tidak_sesuai=0,
+				grooming_menunggu=0,
+				nail_sesuai=0,
+				nail_tidak_sesuai=0,
 			)
 			grouped[emp] = entry
 
@@ -297,6 +385,20 @@ def _build_summary_rows(rows):
 
 		if row.get("perjalanan_dinas"):
 			entry.business_trip += 1
+
+		g_status = row.get("grooming_status")
+		if g_status == "Sesuai":
+			entry.grooming_sesuai += 1
+		elif g_status == "Tidak Sesuai":
+			entry.grooming_tidak_sesuai += 1
+		elif g_status == "Menunggu":
+			entry.grooming_menunggu += 1
+
+		n_status = row.get("nail_review_status")
+		if n_status == "Sesuai":
+			entry.nail_sesuai += 1
+		elif n_status == "Tidak Sesuai":
+			entry.nail_tidak_sesuai += 1
 
 	result = list(grouped.values())
 	for entry in result:

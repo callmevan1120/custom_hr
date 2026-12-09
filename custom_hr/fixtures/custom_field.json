@@ -2565,5 +2565,49 @@
   "module": "HRM",
   "default": "0",
   "description": "Jika tidak dicentang, sisa cuti (Leave Balance) disembunyikan di aplikasi PWA karyawan (halaman Leaves & Holidays, form pengajuan cuti, dan ringkasan request). HR & Desk tetap dapat melihat saldo cuti."
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Attendance",
+  "name": "Attendance-grooming_check",
+  "fieldname": "grooming_check",
+  "fieldtype": "Link",
+  "label": "Dokumen Grooming",
+  "options": "Grooming Check",
+  "insert_after": "perjalanan_dinas",
+  "read_only": 1,
+  "no_copy": 1,
+  "allow_on_submit": 1,
+  "module": "HRM",
+  "description": "Terisi otomatis dari dokumen Grooming Check pada tanggal yang sama."
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Attendance",
+  "name": "Attendance-grooming_review_status",
+  "fieldname": "grooming_review_status",
+  "fieldtype": "Data",
+  "label": "Review Grooming",
+  "insert_after": "grooming_check",
+  "read_only": 1,
+  "no_copy": 1,
+  "allow_on_submit": 1,
+  "in_standard_filter": 1,
+  "module": "HRM",
+  "description": "Hasil review Grooming (Menunggu / Sesuai / Tidak Sesuai) yang disinkronkan otomatis."
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Attendance",
+  "name": "Attendance-nail_review_status",
+  "fieldname": "nail_review_status",
+  "fieldtype": "Data",
+  "label": "Review Kuku",
+  "insert_after": "grooming_review_status",
+  "read_only": 1,
+  "no_copy": 1,
+  "allow_on_submit": 1,
+  "module": "HRM",
+  "description": "Hasil review Grooming Kuku (Menunggu / Sesuai / Tidak Sesuai) yang disinkronkan otomatis."
  }
 ]
