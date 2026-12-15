@@ -42,6 +42,9 @@ frappe.ui.form.on("Outlet", {
 		}
 	},
 	refresh(frm) {
+		// Frappe hides `autoname: field:company` on saved docs; keep it visible (read-only after creation).
+		frm.toggle_display("company", true);
+		frm.set_df_property("company", "read_only", frm.is_new() ? 0 : 1);
 		frm.set_intro(
 			__(
 				"Jeda Peralihan IN bukan toleransi terlambat; toleransi tetap diatur pada Shift Type."
