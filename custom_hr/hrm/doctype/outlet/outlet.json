@@ -42,6 +42,7 @@
    "options": "Company",
    "reqd": 1,
    "search_index": 1,
+   "set_only_once": 1,
    "unique": 1
   },
   {
@@ -196,7 +197,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-04 12:00:00.000000",
+ "modified": "2026-12-15 16:32:00.000000",
  "modified_by": "Administrator",
  "module": "HRM",
  "name": "Outlet",
