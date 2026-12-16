@@ -47,7 +47,10 @@ class TestLeaveCalendar(unittest.TestCase):
 
 	def test_calendar_counts_leave_on_each_overlapping_date_only(self):
 		result = api.get_leave_calendar("2026-11-01", "2026-11-30", kind="leave")
-		expected = {"leave": 1, "overtime": 0, "leave_request": 1, "approved_leave": 0, "rejected": 0, "cancelled": 0}
+		expected = {
+			"leave": 1, "overtime": 0, "leave_request": 1, "approved_leave": 0,
+			"rejected": 0, "cancelled": 0, "overtime_request": 0, "approved_overtime": 0,
+		}
 		self.assertEqual(result["counts"], {"2026-11-01": expected, "2026-11-02": expected})
 		self.assertEqual(len(result["items"]), 1)
 
@@ -338,6 +341,8 @@ class TestLeaveCalendar(unittest.TestCase):
 			result = api.get_leave_counts("2026-10-01", "2026-10-31", company="Company")
 			filtered = api.get_leave_counts("2026-10-01", "2026-10-31", employee="EMP-B")
 		self.assertEqual((result["counts"]["2026-10-22"]["overtime"], result["counts"]["2026-10-23"]["overtime"], result["total"]), (2, 1, 3))  # EMP-B is approved
+		self.assertEqual((result["counts"]["2026-10-22"]["overtime_request"], result["counts"]["2026-10-22"]["approved_overtime"]), (1, 1))
+		self.assertEqual((result["counts"]["2026-10-23"]["overtime_request"], result["counts"]["2026-10-23"]["approved_overtime"]), (1, 0))
 		self.assertEqual(filtered["total"], 1)
 		self.assertNotIn("status", next(call.kwargs for call in self.listing.call_args_list if call.args[0] == "Overtime Request")["filters"])
 		listing = next(call.kwargs for call in self.listing.call_args_list if call.args[0] == "Overtime Request")
@@ -391,7 +396,39 @@ class TestLeaveCalendar(unittest.TestCase):
 		self.assertEqual(len(result["items"]), 4)
 		self.assertEqual(result["counts"]["2026-10-30"], {
 			"leave": 4, "overtime": 0, "leave_request": 1, "approved_leave": 1, "rejected": 1, "cancelled": 1,
+			"overtime_request": 0, "approved_overtime": 0,
 		})
+
+	def test_overtime_pending_approved_and_rejected_counts_are_separate(self):
+		doc = leave(
+			doctype="Overtime Request", name="OT-MIX", date="2026-10-22",
+			start_time="17:00:00", end_time="19:00:00", planned_hours=2, status="Menunggu Leader",
+			employees=[
+				frappe._dict(employee="EMP-P", employee_name="Pending", approval_state="Menunggu HRD"),
+				frappe._dict(employee="EMP-A", employee_name="Approved", approval_state="Disetujui"),
+				frappe._dict(employee="EMP-R", employee_name="Rejected", approval_state="Ditolak"),
+			],
+		)
+		self.factory.return_value = doc
+		self.listing.side_effect = lambda dt, **kw: [frappe._dict(name="OT-MIX", date="2026-10-22", status="Menunggu Leader")] if dt == "Overtime Request" else []
+		with patch(MODULE + "_actions", return_value=[]):
+			detail = api.get_leave_calendar("2026-10-22", "2026-10-22", kind="overtime")
+		self.assertEqual(
+			[(i["employee"], i["calendar_status"]) for i in detail["items"]],
+			[("EMP-P", "overtime_request"), ("EMP-A", "approved_overtime"), ("EMP-R", "rejected")],
+		)
+		self.assertEqual(detail["counts"]["2026-10-22"], {
+			"leave": 0, "overtime": 3, "leave_request": 0, "approved_leave": 0, "rejected": 1, "cancelled": 0,
+			"overtime_request": 1, "approved_overtime": 1,
+		})
+		members = [
+			frappe._dict(parent="OT-MIX", employee="EMP-P", approval_state="Menunggu HRD"),
+			frappe._dict(parent="OT-MIX", employee="EMP-A", approval_state="Disetujui"),
+			frappe._dict(parent="OT-MIX", employee="EMP-R", approval_state="Ditolak"),
+		]
+		with patch("frappe.get_all", return_value=members):
+			counts = api.get_leave_counts("2026-10-01", "2026-10-31")
+		self.assertEqual(counts["counts"]["2026-10-22"], detail["counts"]["2026-10-22"])
 
 	def test_leave_items_carry_the_remaining_balance_for_the_approver(self):
 		item = api.get_leave_calendar("2026-10-30", "2026-10-30")["items"][0]
