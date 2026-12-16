@@ -30,6 +30,8 @@ ENABLED_KINDS = frozenset({"leave", "overtime"})
 HR_ROLES = {"HR Manager", "System Manager"}
 MAX_REQUESTS = 500
 LEAVE_CALENDAR_STATUSES = ("leave_request", "approved_leave", "rejected", "cancelled")
+OVERTIME_CALENDAR_STATUSES = ("overtime_request", "approved_overtime")
+CALENDAR_STATUSES = (*LEAVE_CALENDAR_STATUSES, *OVERTIME_CALENDAR_STATUSES)
 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp")
 IMAGE_TYPES = frozenset({"PNG", "JPG", "JPEG", "GIF", "WEBP", "BMP"})
 
@@ -143,6 +145,14 @@ def _leave_calendar_status(doc):
 	return "leave_request"
 
 
+def _overtime_calendar_status(state):
+	if state == "Disetujui":
+		return "approved_overtime"
+	if state == "Ditolak":
+		return "rejected"
+	return "overtime_request"
+
+
 def _leave_balance(doc):
 	"""Remaining entitlement of the requested leave type, so the approver can judge the request."""
 	rules = frappe.db.get_value("Leave Type", doc.leave_type, ["is_lwp", "allow_negative"], as_dict=True) or {}
@@ -191,7 +201,7 @@ def _request(doc, kind, actions, workflow, overtime_row=None, attachments=None):
 	return {
 		"doctype": doc.doctype, "name": doc.name, "kind": kind,
 		"employee": employees[0]["employee"],
-		"calendar_status": _leave_calendar_status(doc) if kind == "leave" else None,
+		"calendar_status": _leave_calendar_status(doc) if kind == "leave" else _overtime_calendar_status(employee_state(doc, overtime_row)),
 		"from_date": str(start), "to_date": str(end), "employees": employees,
 		"status": overtime_stage_label(doc, employee_state(doc, overtime_row)) if overtime_row else (stage_label(doc.get(workflow.workflow_state_field), doc) if workflow else doc.status),
 		"details": details, "description": description, "company": doc.company,
@@ -286,10 +296,11 @@ def _tally(items, start, end):
 	for item in items:
 		day, last = max(start, getdate(item["from_date"])), min(end, getdate(item["to_date"]))
 		while day <= last:
-			day_counts = counts.setdefault(str(day), {"leave": 0, "overtime": 0, **{s: 0 for s in LEAVE_CALENDAR_STATUSES}})
+			day_counts = counts.setdefault(str(day), {"leave": 0, "overtime": 0, **{s: 0 for s in CALENDAR_STATUSES}})
 			day_counts[item["kind"]] += 1
-			if item["kind"] == "leave":
-				day_counts[item["calendar_status"]] += 1
+			status = item.get("calendar_status")
+			if status in day_counts:
+				day_counts[status] += 1
 			day += timedelta(days=1)
 	return counts
 
@@ -337,7 +348,12 @@ def _overtime_count_items(start, end, employee, company, staff=None):
 		fields=["parent", "employee", "approval_state"],
 	)
 	return [
-		{"kind": "overtime", "from_date": requests[row.parent].date, "to_date": requests[row.parent].date}
+		{
+			"kind": "overtime",
+			"calendar_status": _overtime_calendar_status(row.get("approval_state") or requests[row.parent].get("status")),
+			"from_date": requests[row.parent].date,
+			"to_date": requests[row.parent].date,
+		}
 		for row in members
 		if (not employee or row.employee == employee) and (staff is None or row.employee in staff)
 	]

@@ -35,17 +35,19 @@ test("day dialog lists applicants and both available decision buttons", async ()
 	assert.equal(ui.dialog.approval_items.length, 1)
 })
 
-test("calendar renders six weeks with leave and overtime badges", () => {
+test("calendar renders six weeks with separate leave and overtime request/approved badges", () => {
 	const ui = calendar()
 	ui.instance.month = dayjs("2026-10-01")
-	ui.instance.render(dayjs("2026-09-27"), { "2026-10-22": { leave: 3, leave_request: 2, approved_leave: 1, overtime: 3 } })
+	ui.instance.render(dayjs("2026-09-27"), { "2026-10-22": { leave: 3, leave_request: 2, approved_leave: 1, overtime: 3, overtime_request: 2, approved_overtime: 1 } })
 	assert.equal((ui.html().match(/class="ac-day /g) || []).length, 42)
 	assert.equal((ui.html().match(/class="ac-weekday"/g) || []).length, 7)
 	assert.match(ui.html(), /ac-current/)
 	assert.match(ui.html(), /Leave Request \(2\)/)
 	assert.match(ui.html(), /Leave \(1\)/)
-	assert.match(ui.html(), /Overtime \(3\)/)
-	assert.match(ui.html(), /data-date="2026-10-22" data-kind="overtime"/)
+	assert.match(ui.html(), /Overtime Request \(2\)/)
+	assert.match(ui.html(), /Overtime \(1\)/)
+	assert.match(ui.html(), /data-date="2026-10-22" data-kind="overtime" data-status="overtime_request"/)
+	assert.match(ui.html(), /data-date="2026-10-22" data-kind="overtime" data-status="approved_overtime"/)
 	assert.match(ui.html(), /data-date="2026-10-22" data-kind="leave"/)
 })
 
@@ -155,14 +157,16 @@ test("requests pass the chosen kind through to the server", async () => {
 	assert.equal(args.kind, undefined)
 })
 
-test("overtime rows show as Overtime and post the decision for that one employee", async () => {
+test("overtime rows show as Overtime Request while pending and Overtime when approved, and post the decision for that one employee", async () => {
 	const ui = calendar()
-	const overtime = { ...item(), kind: "overtime", doctype: "Overtime Request", name: "LEMBUR-1", employee: "EMP-B", employees: [{ employee: "EMP-B", employee_name: "Crew B" }], actions: [{ action: "Setujui", kind: "approve", next_state: "Menunggu SPV" }] }
-	ui.instance.request = async () => ({ items: [overtime] })
+	const overtime = { ...item(), kind: "overtime", doctype: "Overtime Request", name: "LEMBUR-1", status: "Menunggu Leader", calendar_status: "overtime_request", employee: "EMP-B", employees: [{ employee: "EMP-B", employee_name: "Crew B" }], actions: [{ action: "Setujui", kind: "approve", next_state: "Menunggu SPV" }] }
+	const approved = { ...overtime, name: "LEMBUR-2", status: "Disetujui", calendar_status: "approved_overtime", employee: "EMP-C", employees: [{ employee: "EMP-C", employee_name: "Crew C" }], actions: [] }
+	ui.instance.request = async () => ({ items: [overtime, approved] })
 	ui.instance.load = async () => {}
 	await ui.instance.load_day(ui.dialog)
-	assert.equal(ui.dialog.approval_items.length, 1)
-	assert.match(ui.html(), /ac-kind ac-overtime">Overtime/)
+	assert.equal(ui.dialog.approval_items.length, 2)
+	assert.match(ui.html(), /ac-kind ac-overtime_request">Overtime Request/)
+	assert.match(ui.html(), /ac-kind ac-approved_overtime">Overtime</)
 	const posts = []
 	ui.frappe.call = async value => { posts.push(value); return {} }
 	await ui.instance.decide(ui.dialog, overtime, overtime.actions[0])
@@ -270,7 +274,7 @@ test("the month grid asks only for counts, never for the full request list", asy
 	assert.equal(calls[0].args.end_date, "2026-11-07")
 })
 
-const overtimeItem = (changes = {}) => ({ ...item(), kind: "overtime", doctype: "Overtime Request", name: "LEMBUR-1", details: "17:00:00 – 21:00:00 (4 hours)", start_time: "17:00:00", end_time: "21:00:00", planned_hours: 4, employee_count: 1, actions: [{ action: "Setujui", kind: "approve", next_state: "Menunggu SPV" }], ...changes })
+const overtimeItem = (changes = {}) => ({ ...item(), kind: "overtime", doctype: "Overtime Request", name: "LEMBUR-1", calendar_status: "overtime_request", details: "17:00:00 – 21:00:00 (4 hours)", start_time: "17:00:00", end_time: "21:00:00", planned_hours: 4, employee_count: 1, actions: [{ action: "Setujui", kind: "approve", next_state: "Menunggu SPV" }], ...changes })
 
 // A stand-in for the hours cell: dataset, innerHTML and the input the editor reads.
 function hoursCell(index, hours) {
@@ -343,9 +347,9 @@ test("Enter then leaving the field saves once, and Esc saves nothing", async () 
 test("overtime stays in the day list after a decision, coloured by its status and view only", async () => {
 	const ui = calendar()
 	ui.instance.request = async () => ({ items: [
-		overtimeItem({ name: "LEMBUR-1", status: "Waiting for Budi" }),
-		overtimeItem({ name: "LEMBUR-2", status: "Disetujui", actions: [] }),
-		overtimeItem({ name: "LEMBUR-3", status: "Ditolak", actions: [] }),
+		overtimeItem({ name: "LEMBUR-1", status: "Waiting for Budi", calendar_status: "overtime_request" }),
+		overtimeItem({ name: "LEMBUR-2", status: "Disetujui", calendar_status: "approved_overtime", actions: [] }),
+		overtimeItem({ name: "LEMBUR-3", status: "Ditolak", calendar_status: "rejected", actions: [] }),
 	] })
 	await ui.instance.load_day(ui.dialog)
 	assert.ok(ui.html().includes('<span class="ac-stage ac-leave_request">Waiting for Budi</span>'))

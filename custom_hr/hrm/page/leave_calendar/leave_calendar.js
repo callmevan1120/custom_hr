@@ -38,7 +38,8 @@ class LeaveCalendar {
 		this.page.main.on("click", ".ac-day-button", (event) => this.open_day(event.currentTarget.dataset.date));
 		this.page.main.on("click", ".ac-badge", (event) => {
 			const { date, kind, status } = event.currentTarget.dataset;
-			this.open_day(date, kind, status && status !== "overtime" ? status : null);
+			const tab_status = { overtime_request: "leave_request", approved_overtime: "approved_leave" }[status] || status;
+			this.open_day(date, kind || null, tab_status && tab_status !== "overtime" ? tab_status : null);
 		});
 		this.page.main.on("click", ".ac-retry", () => this.load());
 		this.load();
@@ -52,9 +53,16 @@ class LeaveCalendar {
 		return [["leave_request", __("Leave Request")], ["approved_leave", __("Leave")], ["rejected", __("Rejected")], ["cancelled", __("Cancelled")]];
 	}
 
-	// Every badge on a day: the leave statuses, then pending overtime (one count per employee).
+	overtime_types() {
+		return [["overtime_request", __("Overtime Request")], ["approved_overtime", __("Overtime")]];
+	}
+
+	// Every badge on a day: the leave statuses, then overtime request & approved overtime (one count per employee).
 	badge_types() {
-		return [...this.leave_types().map(([key, label]) => [key, label, "leave"]), ["overtime", __("Overtime"), "overtime"]];
+		return [
+			...this.leave_types().map(([key, label]) => [key, label, key === "rejected" ? "" : "leave"]),
+			...this.overtime_types().map(([key, label]) => [key, label, "overtime"]),
+		];
 	}
 
 	async request(start, end, extra = {}) {
@@ -202,14 +210,24 @@ class LeaveCalendar {
 	}
 
 	item_status_key(item) {
-		if (item.kind === "overtime") return this.overtime_tone(item.status);
+		if (item.kind === "overtime") {
+			const mapped = { overtime_request: "leave_request", approved_overtime: "approved_leave", rejected: "rejected" }[item.calendar_status];
+			return mapped || this.overtime_tone(item.status);
+		}
 		return item.calendar_status || "leave_request";
+	}
+
+	overtime_badge(item) {
+		const key = item.calendar_status || ({ approved_leave: "approved_overtime", rejected: "rejected" }[this.overtime_tone(item.status)] || "overtime_request");
+		if (key === "approved_overtime") return ["approved_overtime", __("Overtime")];
+		if (key === "rejected") return ["rejected", __("Overtime")];
+		return ["overtime_request", __("Overtime Request")];
 	}
 
 	row_html(item, index) {
 		const escape = value => frappe.utils.escape_html(String(value || ""));
 		const person = item.employees[0];
-		const [status, label] = item.kind === "overtime" ? ["overtime", __("Overtime")] : this.leave_types().find(([key]) => key === item.calendar_status) || this.leave_types()[0];
+		const [status, label] = item.kind === "overtime" ? this.overtime_badge(item) : this.leave_types().find(([key]) => key === item.calendar_status) || this.leave_types()[0];
 		return `<tr><td><strong>${escape(person.employee_name)}</strong><small class="text-muted ac-subline">${escape(person.employee)}</small>${item.company ? `<small class="text-muted ac-subline">${escape(item.company)}</small>` : ""}</td>
 			<td><span class="ac-kind ac-${status}">${escape(label)}</span> ${this.details_html(item, index)} ${item.from_date !== item.to_date ? `<small class="text-muted">(${escape(item.from_date)} – ${escape(item.to_date)})</small>` : ""}
 			<div class="ac-subline"><button class="btn btn-link ac-open" data-index="${index}">${escape(item.name)}</button>${this.submitted_at_html(item)}</div>${this.balance_html(item)}${item.description ? `<div class="ac-reason">${escape(item.description)}</div>` : ""}${this.attachments_html(item, index)}</td>
