@@ -74,7 +74,7 @@ import { settings } from "@/data/settings"
 import { shiftLabel } from "@/data/shiftTimes"
 import { CheckinSubmission, formatSiteDateTime, hasCoordinates, shiftChoiceLabel, shiftChoices, validContext } from "@/utils/checkin"
 import { requireAndroidAttendanceDevice } from "@/utils/androidDevice"
-import { logClientEvent } from "@/utils/activityLogger"
+import { addBreadcrumb, logClientEvent } from "@/utils/activityLogger"
 
 const employee = inject("$employee")
 const socket = inject("$socket")
@@ -160,33 +160,48 @@ function saved(result) {
 	closeModal()
 }
 
-async function syncState() {
+async function syncState(trigger = "auto") {
 	if (disposed || !sameEmployee.value || syncing.value || submission.busy) return false
 	syncing.value = true
+	let stage = "recover"
 	try {
 		const recovered = await submission.recover((request_id) => requestResult.fetch({ request_id }))
 		if (disposed || !sameEmployee.value) return false
 		if (recovered) saved(recovered)
+		stage = "context_and_settings"
 		const [, data] = await Promise.all([settings.reload(), requestContext.fetch()])
 		if (disposed || !sameEmployee.value) return false
 		if (!validContext(data, employeeName)) throw new Error(__("Invalid check-in context. Refresh the page."))
 		context.value = data
 		contextError.value = ""
+		stage = "checkins_reload"
 		await checkins.reload()
 		return true
 	} catch (error) {
 		if (!disposed) {
 			context.value = null // Never keep an old action enabled after a failed refresh.
 			contextError.value = message(error)
+			addBreadcrumb("checkin_sync_err", `${stage}/${trigger}: ${contextError.value}`)
 			logClientEvent({
 				action: "client.checkin_context_failed",
 				category: "Attendance",
 				level: "Error",
-				summary: contextError.value,
+				summary: `[${stage}/${trigger}] ${contextError.value}`,
 				error_type: error?.exc_type || error?.name || "ContextError",
-				error_message: contextError.value,
+				error_message: error?.stack || contextError.value,
 				reference_doctype: "Employee",
 				reference_name: employeeName,
+				request_path: error?.url || "",
+				http_status: error?.status || 0,
+				duration_ms: error?.durationMs || 0,
+				metadata: {
+					stage,
+					trigger,
+					failed_url: error?.url || "",
+					failed_method: error?.method || "",
+					content_type: error?.contentType || "",
+					body_preview: error?.bodyPreview || "",
+				},
 			})
 		}
 		return false
@@ -198,11 +213,12 @@ async function syncState() {
 async function openCheckin() {
 	if (!canOpen.value) return
 	opening.value = true
+	addBreadcrumb("checkin", `open:${action.value || "IN"}`)
 	try {
 		await requireAndroidAttendanceDevice()
 		if (disposed || !sameEmployee.value) return
 		const wasUncertain = !!submission.pending?.uncertain
-		if (!(await syncState()) && !submission.pending?.uncertain) return
+		if (!(await syncState("open_checkin")) && !submission.pending?.uncertain) return
 		if (!sameEmployee.value || disposed || (wasUncertain && !submission.pending)) return
 		if (!submission.pending?.uncertain && !context.value?.allowed) return
 		submission.begin(context.value?.next_action, useFace.value ? "face" : "standard", { checkin: context.value?.paired_checkin, workDate: context.value?.shift_work_date })
@@ -378,7 +394,7 @@ async function submitAttempt() {
 		confirming = false
 		faceCheckin.reset()
 		standardCheckin.reset()
-		if (!disposed) await syncState()
+		if (!disposed) await syncState("after_submit")
 		if (rejectedLocation && !disposed && sameEmployee.value && modalOpen.value && !submission.pending && context.value?.allowed) {
 			// A definitive rejection cleared the UUID. Prepare an unsent retry;
 			// another GPS check and explicit confirmation are still required.
@@ -402,10 +418,11 @@ function closeModal() {
 	submission.cancelUnsent()
 }
 
-function onListUpdate(data) { if (data.doctype === "Employee Checkin") syncState() }
-function onOnline() { online.value = true; syncState() }
+function onListUpdate(data) { if (data.doctype === "Employee Checkin") syncState("socket_update") }
+function onOnline() { online.value = true; syncState("online") }
 function onOffline() { online.value = false }
-function onVisible() { if (document.visibilityState === "visible") syncState() }
+function onVisible() { if (document.visibilityState === "visible") syncState("visible") }
+function onPoll() { if (document.visibilityState === "visible") syncState("poll_30s") }
 
 onMounted(() => {
 	socket?.emit("doctype_subscribe", "Employee Checkin")
@@ -415,8 +432,8 @@ onMounted(() => {
 	window.addEventListener("offline", onOffline)
 	window.addEventListener("focus", onVisible)
 	document.addEventListener("visibilitychange", onVisible)
-	refreshTimer = window.setInterval(onVisible, 30000)
-	syncState()
+	refreshTimer = window.setInterval(onPoll, 30000)
+	syncState("mount")
 })
 
 onBeforeUnmount(() => {

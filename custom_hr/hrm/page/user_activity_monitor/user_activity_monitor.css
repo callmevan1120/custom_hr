@@ -35,8 +35,22 @@
 .uam-badge-stream { background: var(--subtle-accent, var(--subtle-fg)); color: var(--text-muted); }
 
 .uam-time { font-family: var(--font-stack-monospace, monospace); font-size: 12px; color: var(--text-muted); white-space: nowrap; }
-.uam-summary { font-size: 13.5px; font-weight: 600; color: var(--text-color); margin-bottom: 4px; word-break: break-word; }
+.uam-summary { font-size: 13.5px; font-weight: 600; color: var(--text-color); margin-bottom: 3px; word-break: break-word; }
+.uam-context { font-size: 12.5px; color: var(--text-muted); margin-bottom: 6px; word-break: break-word; }
 .uam-meta { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--text-muted); }
+.uam-plain-issue { margin-top: 8px; padding: 8px 10px; border-radius: 6px; background: rgba(220, 38, 38, 0.07); border: 1px solid rgba(220, 38, 38, 0.2); color: #991b1b; font-size: 12.5px; line-height: 1.45; word-break: break-word; }
+.uam-plain-issue-warn { background: rgba(217, 119, 6, 0.08); border-color: rgba(217, 119, 6, 0.25); color: #92400e; }
+.uam-plain-hint { margin-top: 4px; color: var(--text-color); }
+.uam-plain-card { border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; border: 1px solid var(--border-color); background: var(--subtle-fg); font-size: 13px; line-height: 1.5; }
+.uam-plain-card-Error { background: rgba(220, 38, 38, 0.06); border-color: rgba(220, 38, 38, 0.25); }
+.uam-plain-card-Warning { background: rgba(217, 119, 6, 0.08); border-color: rgba(217, 119, 6, 0.25); }
+.uam-plain-card-Info { background: rgba(22, 163, 74, 0.06); border-color: rgba(22, 163, 74, 0.22); }
+.uam-plain-card-title { font-size: 14.5px; font-weight: 700; color: var(--text-color); margin-bottom: 6px; }
+.uam-plain-card-row { margin-top: 4px; color: var(--text-color); }
+.uam-plain-card-hint { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--border-color); }
+.uam-tech-details { border: 1px solid var(--border-color); border-radius: 8px; padding: 8px 12px; background: var(--card-bg); }
+.uam-tech-details > summary { cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--text-muted); user-select: none; }
+.uam-tech-body { margin-top: 12px; }
 .uam-error-preview { margin-top: 6px; padding: 6px 9px; border-radius: 6px; background: rgba(220, 38, 38, 0.08); color: #b91c1c; font-size: 12px; font-family: var(--font-stack-monospace, monospace); white-space: pre-wrap; word-break: break-word; max-height: 76px; overflow: hidden; }
 .uam-empty { text-align: center; color: var(--text-muted); padding: 48px 16px; background: var(--card-bg); border: 1px dashed var(--border-color); border-radius: 10px; }
 

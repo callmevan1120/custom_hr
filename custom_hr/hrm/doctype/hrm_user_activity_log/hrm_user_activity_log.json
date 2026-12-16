@@ -25,16 +25,21 @@
   "reference_name",
   "trace_id",
   "request_id",
+  "client_session_id",
+  "client_route",
   "section_break_summary",
   "summary",
   "error_type",
   "error_message",
+  "response_preview",
+  "breadcrumbs",
   "section_break_payloads",
   "request_payload",
   "response_summary",
   "client_metadata",
   "section_break_origin",
   "ip_address",
+  "device_info",
   "user_agent",
   "integrity_hash"
  ],
@@ -180,6 +185,19 @@
    "search_index": 1
   },
   {
+   "fieldname": "client_session_id",
+   "fieldtype": "Data",
+   "label": "Client Session ID",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "client_route",
+   "fieldtype": "Data",
+   "label": "Client Route",
+   "read_only": 1
+  },
+  {
    "fieldname": "section_break_summary",
    "fieldtype": "Section Break",
    "label": "Outcome"
@@ -201,6 +219,18 @@
    "fieldname": "error_message",
    "fieldtype": "Long Text",
    "label": "Error Message",
+   "read_only": 1
+  },
+  {
+   "fieldname": "response_preview",
+   "fieldtype": "Small Text",
+   "label": "Response / Body Preview",
+   "read_only": 1
+  },
+  {
+   "fieldname": "breadcrumbs",
+   "fieldtype": "Small Text",
+   "label": "Activity Breadcrumbs",
    "read_only": 1
   },
   {
@@ -243,6 +273,12 @@
    "read_only": 1
   },
   {
+   "fieldname": "device_info",
+   "fieldtype": "Data",
+   "label": "Device / Browser",
+   "read_only": 1
+  },
+  {
    "fieldname": "user_agent",
    "fieldtype": "Small Text",
    "label": "User Agent",
@@ -258,7 +294,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-09 21:00:00.000000",
+ "modified": "2026-12-10 08:31:00.000000",
  "modified_by": "Administrator",
  "module": "HRM",
  "name": "HRM User Activity Log",
