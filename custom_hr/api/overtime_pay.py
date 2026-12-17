@@ -149,6 +149,50 @@ def paid_overtime(from_date, to_date, employee=None) -> dict:
 	return {key: row for key, row in paid.items() if row.hours > 0}
 
 
+def hours_to_hmm(decimal_hours: float) -> float:
+	"""Convert decimal hours (2.5) to HRD's H.MM numeric value (2.30 = 2 jam 30 menit)."""
+	total_minutes = int(round(flt(decimal_hours) * 60))
+	if total_minutes <= 0:
+		return 0.0
+	hours, minutes = divmod(total_minutes, 60)
+	return flt(hours + minutes / 100.0, 2)
+
+
+def format_hmm(decimal_hours: float) -> str:
+	"""Format decimal hours for display in HRD's H.MM notation (2 -> '2', 2.5 -> '2.30', 1.05 -> '1.03')."""
+	total_minutes = int(round(flt(decimal_hours) * 60))
+	if total_minutes <= 0:
+		return "0"
+	hours, minutes = divmod(total_minutes, 60)
+	return f"{hours}.{minutes:02d}" if minutes else str(hours)
+
+
+def parse_hmm_to_hours(value) -> float:
+	"""Parse HRD's H.MM (or H:MM) input into decimal hours: '2.30' -> 2.5, '2' -> 2.0, '0.30' -> 0.5."""
+	raw = str(value if value is not None else "").strip().replace(",", ".")
+	if not raw:
+		frappe.throw(_("Total jam lembur harus lebih dari 0 dan kurang dari 24 jam."))
+	sep = ":" if ":" in raw else ("." if "." in raw else None)
+	try:
+		if sep is None:
+			hours_part, minutes_part = int(raw), 0
+		else:
+			parts = raw.split(sep)
+			if len(parts) != 2 or not parts[0].isdigit() or not parts[1].isdigit() or len(parts[1]) > 2:
+				raise ValueError
+			hours_part = int(parts[0])
+			# '2.3' means 2 jam 30 menit (trailing zero dropped by numeric transport); '2.05' means 2 jam 5 menit.
+			minutes_part = int(parts[1].ljust(2, "0"))
+	except ValueError:
+		frappe.throw(_("Format jam lembur tidak valid. Gunakan format jam.menit, contoh 2.30 untuk 2 jam 30 menit."))
+	if minutes_part >= 60:
+		frappe.throw(_("Menit lembur harus antara 00 sampai 59 (contoh 2.30 untuk 2 jam 30 menit)."))
+	decimal_hours = flt(hours_part + minutes_part / 60.0, 4)
+	if not 0 < decimal_hours < 24:
+		frappe.throw(_("Total jam lembur harus lebih dari 0 dan kurang dari 24 jam."))
+	return decimal_hours
+
+
 def overtime_multiplier(overtime_type, holiday) -> float:
 	"""Overtime Type multiplier for the day: weekly off, public holiday, or a normal day."""
 	if holiday and holiday.weekly_off and overtime_type.applicable_for_weekend:
@@ -182,7 +226,8 @@ def overtime_pay_by_component(employee, overtime: dict, from_date, to_date) -> d
 				).format(overtime_type.name, employee, frappe.format(date, "Date"))
 			)
 		comp = overtime_type.overtime_salary_component or ""
-		totals[comp] = totals.get(comp, 0.0) + row.hours * rate * overtime_multiplier(overtime_type, holidays.get(date))
+		# HRD pays overtime using H.MM notation directly (e.g. 2 jam 30 menit -> 2.30 x hourly rate).
+		totals[comp] = totals.get(comp, 0.0) + hours_to_hmm(row.hours) * rate * overtime_multiplier(overtime_type, holidays.get(date))
 	return {comp: flt(amount, 2) for comp, amount in totals.items()}
 
 

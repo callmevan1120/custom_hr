@@ -14,6 +14,7 @@ from frappe.model.workflow import (
 from frappe.utils import cint, flt, get_fullname, get_time, getdate
 from hrms.hr.doctype.leave_application.leave_application import get_leave_balance_on
 
+from custom_hr.api.overtime_pay import format_hmm, parse_hmm_to_hours
 from custom_hr.services.leave_approver import stage_label
 from custom_hr.services.overtime_approval import (
 	FINAL_STATES,
@@ -186,7 +187,7 @@ def _request(doc, kind, actions, workflow, overtime_row=None, attachments=None):
 		employees = [{"employee": overtime_row.employee, "employee_name": overtime_row.employee_name or overtime_row.employee}]
 		start = end = getdate(doc.date)
 		start_text, end_text = _clock_text(doc.start_time), _clock_text(doc.end_time)
-		details = f"{start_text} – {end_text} ({doc.planned_hours} " + _("hours") + ")"
+		details = f"{start_text} – {end_text} ({format_hmm(doc.planned_hours)} " + _("hours") + ")"
 		description = doc.get("reason") or ""
 		can_edit_hours = bool(actions) or (
 			employee_state(doc, overtime_row) == "Disetujui" and can_edit_approved_overtime()
@@ -404,9 +405,7 @@ def update_overtime_hours(name, hours, modified):
 	"""
 	if not name or not modified:
 		frappe.throw(_("Invalid request."))
-	hours = flt(hours, 2)
-	if not 0 < hours < 24:
-		frappe.throw(_("Total jam lembur harus lebih dari 0 dan kurang dari 24 jam."))
+	hours = parse_hmm_to_hours(hours)
 	doc = frappe.get_doc("Overtime Request", name)
 	doc.check_permission("read")
 	frappe.db.get_value("Overtime Request", name, "name", for_update=True)
@@ -423,7 +422,7 @@ def update_overtime_hours(name, hours, modified):
 	start = datetime.combine(date.min, get_time(doc.start_time))
 	# both as text: the stored start is a timedelta, which validate_times cannot subtract from a string
 	doc.start_time = start.time().strftime("%H:%M:%S")
-	doc.end_time = (start + timedelta(hours=hours)).time().strftime("%H:%M:%S")  # past midnight wraps, as validate_times expects
+	doc.end_time = (start + timedelta(minutes=int(round(hours * 60)))).time().strftime("%H:%M:%S")  # past midnight wraps, as validate_times expects
 	doc.flags.overtime_time_token = TIME_EDIT_TOKEN
 	try:
 		doc.save()  # normal write permission and every overtime rule, including the hour cap of the type
@@ -440,4 +439,4 @@ def _clock_text(value) -> str:
 
 
 def _hours_label(doc):
-	return f"{flt(doc.planned_hours, 2):g} " + _("jam") + f" ({_clock_text(doc.start_time)[:5]}–{_clock_text(doc.end_time)[:5]})"
+	return f"{format_hmm(doc.planned_hours)} " + _("jam") + f" ({_clock_text(doc.start_time)[:5]}–{_clock_text(doc.end_time)[:5]})"

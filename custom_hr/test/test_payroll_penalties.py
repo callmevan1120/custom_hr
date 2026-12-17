@@ -150,7 +150,8 @@ class TestPayrollPenalties(unittest.TestCase):
 		doc = slip()
 		overtime = {("EMP", "2026-10-01"): frappe._dict(hours=2, overtime_type="A"), ("EMP", "2026-10-02"): frappe._dict(hours=1.5, overtime_type="A")}
 		self.fill(doc, [], overtime=overtime)
-		self.assertEqual((doc.jam_lembur, doc.upah_lembur, doc.upah_lembur_reguler, doc.upah_lembur_holiday), (3.5, 12345, 10000, 2345))
+		# 2j 0m (2.00) + 1j 30m (1.30) = 3.30 in HRD H.MM notation
+		self.assertEqual((doc.jam_lembur, doc.upah_lembur, doc.upah_lembur_reguler, doc.upah_lembur_holiday), (3.3, 12345, 10000, 2345))
 		self.hours.assert_called_once_with("2026-09-26", "2026-10-25", "EMP")
 		self.pay.assert_called_once_with("EMP", overtime, "2026-09-26", "2026-10-25")
 

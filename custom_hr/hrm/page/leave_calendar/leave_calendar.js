@@ -310,6 +310,28 @@ class LeaveCalendar {
 		return { Disetujui: "approved_leave", Ditolak: "rejected" }[status] || "leave_request";
 	}
 
+	// HRD uses H.MM notation for overtime hours (e.g. 2 jam 30 menit -> "2.30", 2 jam -> "2").
+	format_hmm(hours) {
+		const total_minutes = Math.round(Number(hours || 0) * 60);
+		if (!(total_minutes > 0)) return "0";
+		const h = Math.floor(total_minutes / 60);
+		const m = total_minutes % 60;
+		return m ? `${h}.${String(m).padStart(2, "0")}` : String(h);
+	}
+
+	parse_hmm(value) {
+		const raw = String(value ?? "").trim().replace(",", ".");
+		if (!raw) return null;
+		const match = raw.match(/^(\d+)(?:[.:](\d{1,2}))?$/);
+		if (!match) return null;
+		const h = Number(match[1]);
+		const m = match[2] !== undefined ? Number(match[2].padEnd(2, "0")) : 0;
+		if (m >= 60) return null;
+		const decimal = h + m / 60;
+		if (!(decimal > 0 && decimal < 24)) return null;
+		return { raw: m ? `${h}.${String(m).padStart(2, "0")}` : String(h), decimal };
+	}
+
 	// The total hours read as plain text; for the current approver a click turns them into an input.
 	// Only the total changes: the end time follows from the start on the server.
 	details_html(item, index) {
@@ -317,15 +339,18 @@ class LeaveCalendar {
 		const editable = item.can_edit_hours ?? Boolean(item.actions?.length);
 		if (item.kind !== "overtime" || !editable || !item.start_time || !item.end_time || item.planned_hours == null) return escape(item.details);
 		const span = `${item.start_time.slice(0, 5)} – ${item.end_time.slice(0, 5)}`;
-		return `${escape(span)} (<span class="ac-time-wrap" data-index="${index}"><button type="button" class="ac-time" title="${__("Click to change the total hours")}">${escape(item.planned_hours)}</button></span> ${__("hours")})`;
+		const label = this.format_hmm(item.planned_hours);
+		return `${escape(span)} (<span class="ac-time-wrap" data-index="${index}"><button type="button" class="ac-time" title="${__("Click to change the total hours (format jam.menit, mis. 2.30 = 2 jam 30 menit)")}">${escape(label)}</button></span> ${__("hours")})`;
 	}
 
 	open_time_editor(dialog, button) {
 		if (dialog.approval_busy) return;
 		const wrap = button.closest(".ac-time-wrap");
 		const item = dialog.approval_items[Number(wrap.dataset.index)];
+		const current = this.format_hmm(item.planned_hours);
 		const shared = item.employee_count > 1 ? `<small class="text-muted ac-subline">${__("The new hours apply to all {0} employees on {1}.", [item.employee_count, frappe.utils.escape_html(item.name)])}</small>` : "";
-		wrap.innerHTML = `<input type="number" class="ac-hours" min="0.5" max="23.5" step="0.5" value="${Number(item.planned_hours)}" aria-label="${__("Total hours")}">${shared}`;
+		const hint = `<small class="text-muted ac-subline">${__("Format jam.menit (mis. 2.30 = 2 jam 30 menit)")}</small>`;
+		wrap.innerHTML = `<input type="text" inputmode="decimal" class="ac-hours" value="${frappe.utils.escape_html(current)}" placeholder="2.30" aria-label="${__("Total hours")}">${hint}${shared}`;
 		wrap.querySelector(".ac-hours").focus();
 	}
 
@@ -334,15 +359,15 @@ class LeaveCalendar {
 		if (dialog.approval_busy || !wrap || wrap.dataset.done) return;
 		wrap.dataset.done = "1";
 		const item = dialog.approval_items[Number(wrap.dataset.index)];
-		const hours = Number(wrap.querySelector(".ac-hours")?.value);
+		const parsed = this.parse_hmm(wrap.querySelector(".ac-hours")?.value);
 		const editable = item?.can_edit_hours ?? Boolean(item?.actions?.length);
-		if (item?.kind !== "overtime" || !editable || !(hours > 0) || hours === Number(item.planned_hours)) {
+		if (item?.kind !== "overtime" || !editable || !parsed || parsed.raw === this.format_hmm(item.planned_hours)) {
 			await this.load_day(dialog); // nothing to save: back to the plain text
 			return;
 		}
 		dialog.approval_busy = true;
 		try {
-			await frappe.call({ method: "custom_hr.api.leave_calendar.update_overtime_hours", type: "POST", args: { name: item.name, hours, modified: item.modified } });
+			await frappe.call({ method: "custom_hr.api.leave_calendar.update_overtime_hours", type: "POST", args: { name: item.name, hours: parsed.raw, modified: item.modified } });
 			frappe.show_alert({ message: __("Overtime hours updated."), indicator: "green" });
 		} catch {
 			frappe.show_alert({ message: __("Hours not updated. Check the error message and the latest list."), indicator: "red" });
