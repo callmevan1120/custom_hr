@@ -85,6 +85,8 @@ class CustomEmployeeCheckin(BaseEmployeeCheckin):
 			return super().fetch_shift()
 
 	def validate_distance_from_shift_location(self):
+		if getattr(self, "flags", None) and self.flags.get("from_biometric_device"):
+			return
 		if self.is_new():
 			stamp_checkin(self)
 		if not validate_outlet_geofence(self) and not validate_department_geofence(self):
@@ -234,6 +236,15 @@ class CustomEmployeeCheckin(BaseEmployeeCheckin):
 		or departments without shifts) are finalized via `offshift_attendance`.
 		"""
 		if self.log_type != "OUT" or cint(self.skip_auto_attendance):
+			return
+		# Biometric wall terminals also get scanned mid-day (e.g. door unlock); wait until shift_end
+		# before closing Attendance immediately so a later real check-out is not locked out.
+		if (
+			getattr(self, "flags", None)
+			and self.flags.get("from_biometric_device")
+			and self.shift_end
+			and get_datetime(self.time) < get_datetime(self.shift_end)
+		):
 			return
 		if self.get("attendance_source") == "Outlet":
 			if not self.shift:

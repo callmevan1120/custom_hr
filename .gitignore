@@ -8,3 +8,8 @@ custom_hr/public/frontend/
 custom_hr/www/hrms.html
 frontend/dist/
 frontend/.vite/
+
+# local biometric sync secrets and state
+tools/hikvision_sync.json
+tools/hikvision_sync_state.json
+tools/*.csv

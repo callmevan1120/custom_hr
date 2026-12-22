@@ -1,0 +1,11 @@
+{
+  "device_url": "http://192.168.3.180",
+  "device_user": "admin",
+  "device_pass": "GANTI_PASSWORD_MESIN",
+  "hrms_url": "https://SITE_KAMU.frappe.cloud",
+  "hrms_api_key": "GANTI_API_KEY_HR",
+  "hrms_api_secret": "GANTI_API_SECRET_HR",
+  "debounce_minutes": 10,
+  "poll_seconds": 60,
+  "lookback_days": 1
+}
