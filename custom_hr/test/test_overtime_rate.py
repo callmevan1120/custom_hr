@@ -41,6 +41,31 @@ class TestOvertimeRate(unittest.TestCase):
 	def test_no_overtime_pays_nothing(self):
 		self.assertEqual(svc.overtime_pay("EMP", {}, DAY, DAY), 0)
 
+	def test_hmm_conversion_and_half_hour_overtime_pay(self):
+		self.assertEqual(svc.hours_to_hmm(2.5), 2.3)
+		self.assertEqual(svc.hours_to_hmm(2.0), 2.0)
+		self.assertEqual(svc.hours_to_hmm(1.25), 1.15)
+		self.assertEqual(svc.format_hmm(2.5), "2.30")
+		self.assertEqual(svc.format_hmm(2.0), "2")
+		self.assertEqual(svc.format_hmm(0.5), "0.30")
+		self.assertEqual(svc.parse_hmm_to_hours("2.30"), 2.5)
+		self.assertEqual(svc.parse_hmm_to_hours("2:30"), 2.5)
+		self.assertEqual(svc.parse_hmm_to_hours("2.3"), 2.5)
+		self.assertEqual(svc.parse_hmm_to_hours("2.05"), 2.0833)
+		self.assertEqual(svc.parse_hmm_to_hours("2"), 2.0)
+		for bad in ("", "0", "-1", "2.60", "2.75", "24", "abc"):
+			with self.subTest(bad=bad), self.assertRaises(frappe.ValidationError):
+				svc.parse_hmm_to_hours(bad)
+
+		# 2 jam 30 menit (2.5 decimal hours) -> 2.30 * 10.000 = 23.000 per HRD convention
+		overtime = {("EMP", DAY): frappe._dict(hours=2.5, overtime_type="Lembur PH")}
+		ot_type = frappe._dict(FLAT, name="Lembur PH", overtime_salary_component="Lembur Reguler", hourly_rate=10000)
+		with (
+			patch("frappe.get_cached_doc", return_value=ot_type),
+			patch("hrms.utils.holiday_list.get_holiday_dates_between_range", return_value=[]),
+		):
+			self.assertEqual(svc.overtime_pay("EMP", overtime, DAY, DAY), 23000.0)
+
 	def test_overtime_pay_groups_amounts_by_overtime_salary_component(self):
 		reg = frappe._dict(FLAT, name="Lembur PH", overtime_salary_component="Lembur Reguler", hourly_rate=25000)
 		hol = frappe._dict(FLAT, name="Lembur Holiday PH", overtime_salary_component="Lembur Holiday", hourly_rate=18750, weekend_multiplier=1)

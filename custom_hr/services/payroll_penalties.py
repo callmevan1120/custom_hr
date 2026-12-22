@@ -4,7 +4,7 @@ import frappe
 from frappe.utils import add_days, cint, flt, getdate
 from frappe.utils.nestedset import get_ancestors_of
 
-from custom_hr.api.overtime_pay import overtime_pay_by_component, paid_overtime
+from custom_hr.api.overtime_pay import hours_to_hmm, overtime_pay_by_component, paid_overtime
 from custom_hr.services.hourly_leave import izin_hours
 
 COUNTED_STATUSES = ("Present", "Half Day", "Work From Home")
@@ -67,7 +67,7 @@ def fill_attendance_penalties(doc, method=None):
 	)
 	doc.jam_izin = izin_hours(doc.employee, doc.start_date, doc.end_date)
 	overtime = paid_overtime(doc.start_date, doc.end_date, doc.employee)
-	doc.jam_lembur = sum(row.hours for row in overtime.values())
+	doc.jam_lembur = flt(sum(hours_to_hmm(row.hours) for row in overtime.values()), 2)
 	overtime_amounts = overtime_pay_by_component(doc.employee, overtime, doc.start_date, doc.end_date)
 	doc._overtime_by_component = overtime_amounts
 	doc.upah_lembur_reguler = flt(overtime_amounts.get("Lembur Reguler"), 2)

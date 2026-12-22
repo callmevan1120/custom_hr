@@ -9,4 +9,4 @@ export const myOvertime = createResource({
 	onError() {},
 })
 
-export const overtimeStatusTheme = (status) => ({ Disetujui: "green", Ditolak: "red" })[status] || "orange"
+export const overtimeStatusTheme = (status) => ({ Disetujui: "green", Ditolak: "red", Dibatalkan: "gray" })[status] || "orange"

@@ -285,7 +285,7 @@ class TestLeaveCalendar(unittest.TestCase):
 		seen = {}
 		def save():  # the real save recomputes planned_hours in validate_times
 			seen.update(token=doc.flags.get("overtime_time_token"), end=doc.end_time)
-			doc.planned_hours = hours
+			doc.planned_hours = api.parse_hmm_to_hours(hours)
 		doc.save.side_effect = save
 		with patch(MODULE + "_actions", return_value=[{"action": "Setujui", "kind": "approve", "next_state": "Menunggu SPV"}]), patch(MODULE + "get_fullname", return_value="Budi"):
 			api.update_overtime_hours(doc.name, hours, str(doc.modified))
@@ -293,23 +293,23 @@ class TestLeaveCalendar(unittest.TestCase):
 
 	def test_the_approver_changes_the_total_and_the_end_time_follows_from_the_start(self):
 		doc = self.overtime()
-		seen = self.change_hours(doc, 1.5)
+		seen = self.change_hours(doc, "1.30")
 		self.assertEqual((doc.start_time, seen["end"]), ("17:00:00", "18:30:00"))
 		self.assertIs(seen["token"], api.TIME_EDIT_TOKEN)
 		self.assertNotIn("overtime_time_token", doc.flags)
-		self.assertIn("4 jam (17:00–21:00) → 1.5 jam (17:00–18:30)", doc.add_comment.call_args.args[1])
+		self.assertIn("4 jam (17:00–21:00) → 1.30 jam (17:00–18:30)", doc.add_comment.call_args.args[1])
 		late = self.overtime(start_time="22:00:00", end_time="23:00:00", planned_hours=1)
-		self.assertEqual(self.change_hours(late, 3)["end"], "01:00:00")  # past midnight wraps
+		self.assertEqual(self.change_hours(late, "3")["end"], "01:00:00")  # past midnight wraps
 		stored = self.overtime(start_time=timedelta(hours=17, minutes=9), end_time=timedelta(hours=19, minutes=9), planned_hours=2)
-		self.assertEqual((self.change_hours(stored, 1.5)["end"], stored.start_time), ("18:39:00", "17:09:00"))  # the database gives timedeltas
+		self.assertEqual((self.change_hours(stored, "1.30")["end"], stored.start_time), ("18:39:00", "17:09:00"))  # the database gives timedeltas
 
 	def test_only_the_current_approver_may_change_a_valid_total(self):
 		doc = self.overtime()
 		with patch(MODULE + "_actions", return_value=[]), self.assertRaises(frappe.PermissionError):
-			api.update_overtime_hours("OT-1", 2, str(doc.modified))
+			api.update_overtime_hours("OT-1", "2", str(doc.modified))
 		with self.assertRaisesRegex(frappe.ValidationError, "has changed"):
-			api.update_overtime_hours("OT-1", 2, "OLD")
-		for hours in (0, -1, 24, "abc"):
+			api.update_overtime_hours("OT-1", "2", "OLD")
+		for hours in (0, -1, 24, "2.60", "2.75", "abc"):
 			with self.subTest(hours=hours), self.assertRaises(frappe.ValidationError):
 				api.update_overtime_hours("OT-1", hours, str(doc.modified))
 		doc.save.assert_not_called()
@@ -317,7 +317,7 @@ class TestLeaveCalendar(unittest.TestCase):
 	def test_hr_manager_can_edit_hours_on_approved_overtime_but_leader_cannot(self):
 		doc = self.overtime(status="Disetujui", employees=[frappe._dict(employee="EMP-A", employee_name="A", approval_state="Disetujui")])
 		with patch(MODULE + "_actions", return_value=[]), patch(MODULE + "can_edit_approved_overtime", return_value=False), self.assertRaises(frappe.PermissionError):
-			api.update_overtime_hours("OT-1", 2, str(doc.modified))
+			api.update_overtime_hours("OT-1", "2", str(doc.modified))
 		doc.save.assert_not_called()
 
 		with (
@@ -325,7 +325,7 @@ class TestLeaveCalendar(unittest.TestCase):
 			patch(MODULE + "can_edit_approved_overtime", return_value=True),
 			patch(MODULE + "get_fullname", return_value="HR Admin"),
 		):
-			api.update_overtime_hours("OT-1", 2.5, str(doc.modified))
+			api.update_overtime_hours("OT-1", "2.30", str(doc.modified))
 		self.assertEqual((doc.start_time, doc.end_time), ("17:00:00", "19:30:00"))
 		doc.save.assert_called_once_with()
 

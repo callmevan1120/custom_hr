@@ -156,6 +156,7 @@ override_whitelisted_methods = {
 doc_events = {
 	"Company": {
 		"on_update": "custom_hr.services.component_accounts.on_company_update",
+		"after_rename": "custom_hr.services.outlet_checkin.sync_snapshot_on_rename",
 	},
 	"Department": {
 		"validate": [
@@ -183,12 +184,16 @@ doc_events = {
 	},
 	"Overtime Request": {
 		"on_update": "custom_hr.services.attendance_overtime.stamp_request_attendances",
+		"on_update_after_submit": "custom_hr.services.attendance_overtime.stamp_request_attendances",
+		"on_cancel": "custom_hr.services.attendance_overtime.clear_request_attendances",
 		"on_trash": "custom_hr.services.attendance_overtime.clear_request_attendances",
 	},
 	"Employee": {
 		"validate": "custom_hr.services.employee_outlet.fill_outlet",
+		"after_rename": "custom_hr.services.outlet_checkin.sync_snapshot_on_rename",
 	},
 	"HR Settings": {
+		"validate": "custom_hr.services.bpjs_proof_ocr.validate_hr_settings",
 		"on_update": "custom_hr.services.employee_nip.keep_visible",
 	},
 	"Leave Application": {
@@ -210,6 +215,16 @@ doc_events = {
 	},
 	"Overtime Type": {
 		"validate": "custom_hr.api.overtime_pay.validate_overtime_type",
+		"after_rename": "custom_hr.services.outlet_checkin.sync_snapshot_on_rename",
+	},
+	"Outlet": {
+		"after_rename": "custom_hr.services.outlet_checkin.sync_snapshot_on_rename",
+	},
+	"Shift Type": {
+		"after_rename": "custom_hr.services.outlet_checkin.sync_snapshot_on_rename",
+	},
+	"Holiday List": {
+		"after_rename": "custom_hr.services.outlet_checkin.sync_snapshot_on_rename",
 	},
 	"Leave Type": {
 		"validate": "custom_hr.services.leave_auto_allocation.validate_leave_type",
@@ -417,6 +432,12 @@ fixtures = [
 					"HR Settings-face_match_threshold",
 					"HR Settings-face_enroll_samples",
 					"HR Settings-grooming_deadline_minutes",
+					"HR Settings-bpjs_proof_section",
+					"HR Settings-bpjs_proof_kesehatan_amount",
+					"HR Settings-bpjs_proof_kt_amount",
+					"HR Settings-bpjs_proof_column",
+					"HR Settings-bpjs_proof_open_day",
+					"HR Settings-bpjs_proof_close_day",
 					"Employee-dependents",
 					"Employee-nik",
 					"Payroll Settings-hrm_accounting_tax_tab",
@@ -456,13 +477,13 @@ fixtures = [
 			[
 				"name",
 				"in",
-				["Menunggu Leader", "Menunggu SPV", "Menunggu HRD", "Disetujui", "Ditolak"],
+				["Menunggu Leader", "Menunggu SPV", "Menunggu HRD", "Disetujui", "Ditolak", "Dibatalkan"],
 			]
 		],
 	},
 	{
 		"doctype": "Workflow Action Master",
-		"filters": [["name", "in", ["Setujui", "Tolak"]]],
+		"filters": [["name", "in", ["Setujui", "Tolak", "Batalkan"]]],
 	},
 	{"doctype": "Salary Component", "filters": [["name", "in", ["Lembur", "Tunjangan Tetap"]]]},
 	{

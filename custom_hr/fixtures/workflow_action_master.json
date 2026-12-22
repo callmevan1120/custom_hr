@@ -12,5 +12,12 @@
   "modified": "2026-10-12 09:22:10.259834",
   "name": "Tolak",
   "workflow_action_name": "Tolak"
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Workflow Action Master",
+  "modified": "2026-12-22 11:00:00.000000",
+  "name": "Batalkan",
+  "workflow_action_name": "Batalkan"
  }
 ]

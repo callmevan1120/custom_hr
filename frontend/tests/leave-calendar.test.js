@@ -298,19 +298,19 @@ test("only the total hours are clickable, and only for the approver of the curre
 	assert.ok(ui.html().includes("17:00:00 – 21:00:00 (4 hours)"))  // the view-only row keeps the plain text
 })
 
-test("a click turns the total hours into a number input", () => {
+test("a click turns the total hours into an H.MM text input", () => {
 	const ui = calendar()
-	ui.dialog.approval_items = [overtimeItem({ employee_count: 2 })]
-	const cell = hoursCell(0, "4")
+	ui.dialog.approval_items = [overtimeItem({ planned_hours: 2.5, employee_count: 2 })]
+	const cell = hoursCell(0, "2.30")
 	ui.instance.open_time_editor(ui.dialog, cell)
-	assert.match(cell.innerHTML, /<input type="number" class="ac-hours" min="0.5" max="23.5" step="0.5" value="4"/)
+	assert.match(cell.innerHTML, /<input type="text" inputmode="decimal" class="ac-hours" value="2\.30" placeholder="2\.30"/)
 	assert.ok(!cell.innerHTML.includes('type="time"'))
 	assert.ok(!cell.innerHTML.includes("<button"))  // no save or cancel buttons: Enter, leaving the field, Esc
 	assert.ok(cell.innerHTML.includes("apply to all {0} employees"))  // the test __ leaves placeholders unfilled
 	assert.deepEqual([...cell.focused], [".ac-hours"])
 })
 
-test("saving posts the new total with the stamp and refreshes; view-only rows send nothing", async () => {
+test("saving posts the new H.MM total with the stamp and refreshes; view-only or invalid rows send nothing", async () => {
 	const ui = calendar()
 	ui.dialog.approval_items = [overtimeItem(), overtimeItem({ name: "LEMBUR-2", actions: [] })]
 	const posts = []
@@ -318,12 +318,12 @@ test("saving posts the new total with the stamp and refreshes; view-only rows se
 	let reloads = 0
 	ui.instance.load_day = async () => { reloads++ }
 	ui.instance.load = async () => { reloads++ }
-	await ui.instance.save_time(ui.dialog, hoursCell(0, "1.5"))
+	await ui.instance.save_time(ui.dialog, hoursCell(0, "1.30"))
 	assert.equal(posts[0].method, "custom_hr.api.leave_calendar.update_overtime_hours")
-	assert.deepEqual({ ...posts[0].args }, { name: "LEMBUR-1", hours: 1.5, modified: "STAMP" })
+	assert.deepEqual({ ...posts[0].args }, { name: "LEMBUR-1", hours: "1.30", modified: "STAMP" })
 	assert.equal(reloads, 2)
 	await ui.instance.save_time(ui.dialog, hoursCell(1, "2"))
-	for (const empty of ["", "0", "-1", "abc", "4"]) await ui.instance.save_time(ui.dialog, hoursCell(0, empty))  // "4" is unchanged
+	for (const empty of ["", "0", "-1", "abc", "2.60", "2.75", "4"]) await ui.instance.save_time(ui.dialog, hoursCell(0, empty))  // "4" is unchanged
 	assert.equal(posts.length, 1)
 })
 

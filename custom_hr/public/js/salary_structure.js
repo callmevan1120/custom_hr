@@ -32,7 +32,7 @@ frappe.ui.form.on("Salary Structure", {
 		};
 
 		if (frm.doc.salary_slip_based_on_timesheet) {
-			openWithFormat("Salary Slip based on Timesheet");
+			openWithFormat("Salary Slip Classic");
 			return;
 		}
 		frappe.model.with_doctype("Salary Slip", () => {

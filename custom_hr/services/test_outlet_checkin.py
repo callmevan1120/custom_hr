@@ -400,3 +400,162 @@ class TestOutletSessionQueries(unittest.TestCase):
 			query = str(sql.call_args.args[0])
 			self.assertIn("FOR UPDATE", query.upper())
 			self.assertIn("paired_checkin", query)
+
+
+class TestSnapshotRenameSync(unittest.TestCase):
+	def _snapshot(self, **overrides):
+		base = {
+			"version": 1,
+			"attendance_source": "Outlet",
+			"employee": "EMP-1",
+			"company": "RSI KENDAL 2",
+			"outlet": "RSI KENDAL 2",
+			"holiday_list": "HL-OLD",
+			"shift": "SHIFT-OLD",
+			"overtime_type": "OT-OLD",
+			"shift_work_date": "2026-12-15",
+			"shift_start": "2026-12-15 05:00:00",
+			"shift_end": "2026-12-15 18:00:00",
+			"checkin_start": "2026-12-15 00:00:00",
+			"checkout_deadline": "2026-12-15 23:59:59",
+		}
+		base.update(overrides)
+		return json.dumps(base, separators=(",", ":"))
+
+	def test_outlet_rename_updates_in_and_out_snapshots_and_keeps_checkout_valid(self):
+		from custom_hr.services.outlet_checkin import _checkout_snapshot, sync_snapshot_on_rename
+
+		rows = [
+			frappe._dict(name="IN-1", shift_policy_snapshot=self._snapshot()),
+			frappe._dict(name="OUT-1", shift_policy_snapshot=self._snapshot()),
+			frappe._dict(name="IN-OTHER", shift_policy_snapshot=self._snapshot(outlet="OTHER OUTLET")),
+			frappe._dict(name="IN-CORRUPT", shift_policy_snapshot="not-json"),
+		]
+		written = {}
+
+		def fake_set_value(dt, name, field, value, update_modified=True):
+			self.assertEqual((dt, field, update_modified), ("Employee Checkin", "shift_policy_snapshot", False))
+			written[name] = value
+
+		doc = frappe._dict(doctype="Outlet", name="RSI MUHAMMADIYAH KENDAL 2")
+		with (
+			patch("frappe.get_all", return_value=rows) as get_all,
+			patch("frappe.db.set_value", side_effect=fake_set_value),
+		):
+			count = sync_snapshot_on_rename(doc, "after_rename", "RSI KENDAL 2", "RSI MUHAMMADIYAH KENDAL 2", False)
+
+		self.assertEqual(count, 2)
+		self.assertEqual(set(written), {"IN-1", "OUT-1"})
+		self.assertEqual(
+			get_all.call_args.kwargs["filters"],
+			{"shift_policy_snapshot": ("is", "set"), "outlet_at_checkin": "RSI MUHAMMADIYAH KENDAL 2"},
+		)
+		updated_in = frappe._dict(
+			attendance_source="Outlet",
+			log_type="IN",
+			paired_checkin=None,
+			employee="EMP-1",
+			shift="SHIFT-OLD",
+			outlet_at_checkin="RSI MUHAMMADIYAH KENDAL 2",
+			time="2026-12-15 06:00:00",
+			shift_work_date="2026-12-15",
+			shift_start="2026-12-15 05:00:00",
+			shift_end="2026-12-15 18:00:00",
+			shift_actual_start="2026-12-15 00:00:00",
+			shift_actual_end="2026-12-15 23:59:59",
+			checkout_deadline="2026-12-15 23:59:59",
+			shift_policy_snapshot=written["IN-1"],
+		)
+		parsed = _checkout_snapshot(updated_in)
+		self.assertEqual(parsed["outlet"], "RSI MUHAMMADIYAH KENDAL 2")
+
+	def test_all_snapshot_doctypes_sync_and_hooks_registered(self):
+		from custom_hr import hooks
+		from custom_hr.services.outlet_checkin import SNAPSHOT_RENAME_FIELDS, sync_snapshot_on_rename
+
+		cases = [
+			("Outlet", "outlet", "outlet_at_checkin", "RSI KENDAL 2", "RSI MUHAMMADIYAH KENDAL 2"),
+			("Shift Type", "shift", "shift", "SHIFT-OLD", "SHIFT-NEW"),
+			("Employee", "employee", "employee", "EMP-1", "EMP-2"),
+			("Company", "company", None, "RSI KENDAL 2", "RSI MUHAMMADIYAH KENDAL 2"),
+			("Overtime Type", "overtime_type", None, "OT-OLD", "OT-NEW"),
+			("Holiday List", "holiday_list", None, "HL-OLD", "HL-NEW"),
+		]
+		self.assertEqual(set(SNAPSHOT_RENAME_FIELDS), {c[0] for c in cases})
+
+		for doctype, snap_key, link_col, old, new in cases:
+			with self.subTest(doctype=doctype):
+				hook_val = hooks.doc_events.get(doctype, {}).get("after_rename")
+				self.assertEqual(hook_val, "custom_hr.services.outlet_checkin.sync_snapshot_on_rename")
+
+				rows = [frappe._dict(name="CHK-1", shift_policy_snapshot=self._snapshot())]
+				with (
+					patch("frappe.db.exists", return_value=False),
+					patch("frappe.get_all", return_value=rows) as get_all,
+					patch("frappe.db.set_value") as set_value,
+				):
+					count = sync_snapshot_on_rename(frappe._dict(doctype=doctype, name=new), "after_rename", old, new, False)
+				self.assertEqual(count, 1)
+				expected_filters = {"shift_policy_snapshot": ("is", "set")}
+				if link_col:
+					expected_filters[link_col] = new
+				else:
+					expected_filters["attendance_source"] = "Outlet"
+				self.assertEqual(get_all.call_args.kwargs["filters"], expected_filters)
+				saved = json.loads(set_value.call_args.args[3])
+				self.assertEqual(saved[snap_key], new)
+
+	def test_company_rename_also_renames_matching_outlet(self):
+		from custom_hr.services.outlet_checkin import sync_snapshot_on_rename
+
+		def fake_exists(dt, name):
+			return dt == "Outlet" and name == "RS MUHAMMADIYAH BABAT LAMONGAN"
+
+		with (
+			patch("frappe.db.exists", side_effect=fake_exists),
+			patch("frappe.rename_doc") as rename_doc,
+			patch("frappe.get_all", return_value=[]),
+		):
+			sync_snapshot_on_rename(
+				frappe._dict(doctype="Company", name="RSU MUHAMMADIYAH BABAT LAMONGAN"),
+				"after_rename",
+				"RS MUHAMMADIYAH BABAT LAMONGAN",
+				"RSU MUHAMMADIYAH BABAT LAMONGAN",
+				False,
+			)
+
+		rename_doc.assert_called_once_with(
+			"Outlet",
+			"RS MUHAMMADIYAH BABAT LAMONGAN",
+			"RSU MUHAMMADIYAH BABAT LAMONGAN",
+			force=True,
+			merge=False,
+			ignore_permissions=True,
+			show_alert=False,
+		)
+
+	def test_company_rename_skips_outlet_rename_when_target_exists_without_merge(self):
+		from custom_hr.services.outlet_checkin import sync_snapshot_on_rename
+
+		with (
+			patch("frappe.db.exists", return_value=True),
+			patch("frappe.rename_doc") as rename_doc,
+			patch("frappe.get_all", return_value=[]),
+		):
+			sync_snapshot_on_rename(
+				frappe._dict(doctype="Company", name="NEW CO"),
+				"after_rename",
+				"OLD CO",
+				"NEW CO",
+				False,
+			)
+
+		rename_doc.assert_not_called()
+
+	def test_noop_for_same_name_or_unrelated_doctype(self):
+		from custom_hr.services.outlet_checkin import sync_snapshot_on_rename
+
+		with patch("frappe.get_all") as get_all:
+			self.assertEqual(sync_snapshot_on_rename(frappe._dict(doctype="Outlet"), "after_rename", "A", "A", False), 0)
+			self.assertEqual(sync_snapshot_on_rename(frappe._dict(doctype="Department"), "after_rename", "A", "B", False), 0)
+			get_all.assert_not_called()

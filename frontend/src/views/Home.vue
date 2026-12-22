@@ -24,8 +24,10 @@ import ShiftIcon from "@/components/icons/ShiftIcon.vue"
 import LeaveIcon from "@/components/icons/LeaveIcon.vue"
 import ExpenseIcon from "@/components/icons/ExpenseIcon.vue"
 import GroomingIcon from "@/components/icons/GroomingIcon.vue"
+import BpjsIcon from "@/components/icons/BpjsIcon.vue"
 import OvertimeIcon from "@/components/icons/OvertimeIcon.vue"
 import SalaryIcon from "@/components/icons/SalaryIcon.vue"
+import { isBpjsMenuVisible } from "@/utils/bpjsProof"
 
 const __ = inject("$translate")
 const employee = inject("$employee")
@@ -35,6 +37,11 @@ const links = [
 		icon: markRaw(GroomingIcon),
 		title: __("SOP Grooming"),
 		route: "GroomingView",
+	},
+	{
+		icon: markRaw(BpjsIcon),
+		title: __("Bukti Bayar BPJS"),
+		route: "BpjsProofView",
 	},
 	{
 		icon: markRaw(OvertimeIcon),
@@ -67,8 +74,14 @@ const links = [
 		route: "SalarySlipsDashboard",
 	},
 ]
-// the SOP Grooming button is for outlet employees only
-const quickLinks = computed(() => links.filter((link) => link.route !== "GroomingView" || employee.data?.outlet))
+// SOP Grooming is for outlet employees only; Bukti Bayar BPJS follows Payroll Settings schedule for outlet crew.
+const quickLinks = computed(() =>
+	links.filter((link) => {
+		if (link.route === "GroomingView") return Boolean(employee.data?.outlet)
+		if (link.route === "BpjsProofView") return isBpjsMenuVisible(employee.data)
+		return true
+	}),
+)
 // same rule as the server (custom_hr.api.driver_report.is_driver)
 const isDriver = computed(() => (employee.data?.designation || "").toUpperCase().includes("DRIVER"))
 </script>

@@ -1,12 +1,16 @@
 frappe.listview_settings["Overtime Request"] = {
 	add_fields: ["status"],
 	get_indicator(doc) {
+		if (doc.docstatus === 2 || doc.status === "Dibatalkan") {
+			return [__("Dibatalkan"), "red", "docstatus,=,2"];
+		}
 		const colors = {
 			"Menunggu Leader": "orange",
 			"Menunggu SPV": "yellow",
 			"Menunggu HRD": "blue",
 			Disetujui: "green",
 			Ditolak: "red",
+			Dibatalkan: "red",
 		};
 		return [__(doc.status), colors[doc.status] || "gray", "status,=," + doc.status];
 	},
@@ -14,6 +18,9 @@ frappe.listview_settings["Overtime Request"] = {
 
 frappe.ui.form.on("Overtime Request", {
 	async setup(frm) {
+		// Never cascade-cancel Attendance or Overtime List when cancelling an Overtime Request;
+		// on_cancel unlinks Attendance overtime fields and removes Overtime List rows cleanly.
+		frm.ignore_doctypes_on_cancel_all = ["Attendance", "Overtime List"];
 		frm._allowed_outlets = await frappe
 			.xcall("custom_hr.api.roster.list_outlets")
 			.catch(() => []);
@@ -44,6 +51,7 @@ frappe.ui.form.on("Overtime Request", {
 		}
 	},
 	refresh(frm) {
+		frm.ignore_doctypes_on_cancel_all = ["Attendance", "Overtime List"];
 		if (!frm.is_new()) {
 			frm.set_intro(__("Approve atau tolak lembur per karyawan di Working Calendar."), "blue");
 		}

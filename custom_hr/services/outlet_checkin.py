@@ -49,6 +49,16 @@ OUT_COPY_FIELDS = (
 	"shift_policy_snapshot", "shift", "shift_start", "shift_end", "shift_actual_start",
 	"shift_actual_end", "offshift", "skip_auto_attendance", "overtime_type",
 )
+# DocTypes whose name is embedded inside Employee Checkin.shift_policy_snapshot:
+# doctype -> (snapshot_key, indexed Employee Checkin Link column or None)
+SNAPSHOT_RENAME_FIELDS = {
+	"Outlet": ("outlet", "outlet_at_checkin"),
+	"Shift Type": ("shift", "shift"),
+	"Employee": ("employee", "employee"),
+	"Company": ("company", None),
+	"Overtime Type": ("overtime_type", None),
+	"Holiday List": ("holiday_list", None),
+}
 
 
 def is_hr_operator() -> bool:
@@ -324,3 +334,51 @@ def prepare_or_protect_checkin(doc) -> bool:
 	validate_new_in_session(doc)
 	_validate_outlet_self_service(doc)
 	return True
+
+
+def sync_snapshot_on_rename(doc, method=None, old_name=None, new_name=None, merge=False) -> int:
+	"""Keep Outlet name and embedded DocType references in shift_policy_snapshot in sync after rename_doc."""
+	doctype = getattr(doc, "doctype", None)
+	mapping = SNAPSHOT_RENAME_FIELDS.get(doctype)
+	if not mapping or not old_name or not new_name or old_name == new_name:
+		return 0
+	if doctype == "Company" and frappe.db.exists("Outlet", old_name) and (merge or not frappe.db.exists("Outlet", new_name)):
+		# Outlet uses autoname field:company + set_only_once; keep its docname aligned so saves keep working.
+		frappe.rename_doc(
+			"Outlet", old_name, new_name,
+			force=True, merge=bool(merge), ignore_permissions=True, show_alert=False,
+		)
+	snapshot_key, link_field = mapping
+	filters = {"shift_policy_snapshot": ("is", "set")}
+	if link_field:
+		# Frappe has already updated Link columns from old_name to new_name before after_rename runs.
+		filters[link_field] = new_name
+	else:
+		filters["attendance_source"] = "Outlet"
+	rows = frappe.get_all(
+		"Employee Checkin",
+		filters=filters,
+		fields=["name", "shift_policy_snapshot"],
+		limit_page_length=0,
+	)
+	updated = 0
+	for row in rows:
+		raw = row.get("shift_policy_snapshot")
+		if not raw:
+			continue
+		try:
+			snapshot = json.loads(raw) if isinstance(raw, str) else raw
+		except (TypeError, ValueError):
+			continue
+		if not isinstance(snapshot, dict) or snapshot.get(snapshot_key) != old_name:
+			continue
+		snapshot[snapshot_key] = new_name
+		frappe.db.set_value(
+			"Employee Checkin",
+			row.name,
+			"shift_policy_snapshot",
+			json.dumps(snapshot, separators=(",", ":")),
+			update_modified=False,
+		)
+		updated += 1
+	return updated

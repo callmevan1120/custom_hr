@@ -15,6 +15,7 @@
  ],
  "fields": [
   {
+   "allow_on_submit": 1,
    "fieldname": "employee",
    "fieldtype": "Link",
    "ignore_user_permissions": 1,
@@ -24,6 +25,7 @@
    "reqd": 1
   },
   {
+   "allow_on_submit": 1,
    "fetch_from": "employee.employee_name",
    "fieldname": "employee_name",
    "fieldtype": "Data",
@@ -36,6 +38,7 @@
    "fieldtype": "Column Break"
   },
   {
+   "allow_on_submit": 1,
    "description": "Kosongkan untuk diisi dari check-in atau Shift Assignment",
    "fieldname": "shift",
    "fieldtype": "Link",
@@ -44,15 +47,17 @@
    "options": "Shift Type"
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "approval_state",
    "fieldtype": "Select",
    "label": "Tahap Approval",
-   "options": "\nMenunggu Leader\nMenunggu SPV\nMenunggu HRD\nDisetujui\nDitolak",
+   "options": "\nMenunggu Leader\nMenunggu SPV\nMenunggu HRD\nDisetujui\nDitolak\nDibatalkan",
    "read_only": 1,
    "in_list_view": 1,
    "no_copy": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "decision_by",
    "fieldtype": "Link",
    "options": "User",
@@ -61,6 +66,7 @@
    "no_copy": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "decision_on",
    "fieldtype": "Datetime",
    "label": "Diproses Pada",
@@ -70,7 +76,7 @@
  ],
  "istable": 1,
  "links": [],
- "modified": "2026-11-03 12:00:00.000000",
+ "modified": "2026-12-22 11:00:00.000000",
  "modified_by": "Administrator",
  "module": "HRM",
  "name": "Overtime Request Employee",

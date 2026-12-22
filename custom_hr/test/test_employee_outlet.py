@@ -31,9 +31,13 @@ class TestCurrentEmployeeInfo(unittest.TestCase):
 	def test_the_app_learns_the_employees_outlet(self):
 		from custom_hr.services import employee_outlet
 
-		with patch("hrms.api.get_current_employee_info", return_value={"name": "EMP-1"}), patch("frappe.db.get_value", return_value="Outlet A") as read:
+		with (
+			patch("hrms.api.get_current_employee_info", return_value={"name": "EMP-1"}),
+			patch("frappe.db.get_value", return_value="Outlet A") as read,
+			patch("custom_hr.services.bpjs_proof_ocr.is_bpjs_upload_window_open", return_value=True),
+		):
 			info = employee_outlet.get_current_employee_info()
-		self.assertEqual(info, {"name": "EMP-1", "outlet": "Outlet A"})
+		self.assertEqual(info, {"name": "EMP-1", "outlet": "Outlet A", "bpjs_proof_open": True})
 		self.assertEqual(read.call_args.args[:3], ("Employee", "EMP-1", "outlet"))
 
 	def test_no_employee_stays_empty(self):

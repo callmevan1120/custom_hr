@@ -8,7 +8,7 @@ from datetime import date, datetime, time
 
 import frappe
 from frappe import _
-from frappe.utils import cint, get_system_timezone, now_datetime
+from frappe.utils import cint, get_datetime, get_system_timezone, now_datetime
 from hrms.hr.doctype.shift_assignment.shift_assignment import get_employee_shift
 
 from custom_hr.hrm.doctype.outlet.outlet import validate_non_negative_number, validate_shift_rows
@@ -144,9 +144,13 @@ def _open_department_in(doc):
 	"""The employee's latest IN at or before this OUT when it came from Department mode and has no OUT yet."""
 	latest = frappe.db.get_value(
 		"Employee Checkin", {"employee": doc.employee, "log_type": "IN", "time": ["<=", doc.time]},
-		["name", "time", *SHIFT_FIELDS_ON_CHECKIN], order_by="time desc", as_dict=True,
+		["name", "time", "attendance", *SHIFT_FIELDS_ON_CHECKIN], order_by="time desc", as_dict=True,
 	)
 	if not latest or latest.attendance_source != SOURCE:
+		return None
+	if getattr(doc, "flags", None) and doc.flags.get("from_biometric_device"):
+		if not latest.attendance and latest.shift_actual_end and get_datetime(doc.time) <= get_datetime(latest.shift_actual_end):
+			return latest
 		return None
 	if frappe.db.exists("Employee Checkin", {"employee": doc.employee, "log_type": "OUT", "time": ["between", [latest.time, doc.time]]}):
 		return None
