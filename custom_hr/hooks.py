@@ -156,6 +156,7 @@ override_whitelisted_methods = {
 doc_events = {
 	"Company": {
 		"on_update": "custom_hr.services.component_accounts.on_company_update",
+		"after_rename": "custom_hr.services.outlet_checkin.sync_snapshot_on_rename",
 	},
 	"Department": {
 		"validate": [
@@ -187,6 +188,7 @@ doc_events = {
 	},
 	"Employee": {
 		"validate": "custom_hr.services.employee_outlet.fill_outlet",
+		"after_rename": "custom_hr.services.outlet_checkin.sync_snapshot_on_rename",
 	},
 	"HR Settings": {
 		"on_update": "custom_hr.services.employee_nip.keep_visible",
@@ -210,6 +212,16 @@ doc_events = {
 	},
 	"Overtime Type": {
 		"validate": "custom_hr.api.overtime_pay.validate_overtime_type",
+		"after_rename": "custom_hr.services.outlet_checkin.sync_snapshot_on_rename",
+	},
+	"Outlet": {
+		"after_rename": "custom_hr.services.outlet_checkin.sync_snapshot_on_rename",
+	},
+	"Shift Type": {
+		"after_rename": "custom_hr.services.outlet_checkin.sync_snapshot_on_rename",
+	},
+	"Holiday List": {
+		"after_rename": "custom_hr.services.outlet_checkin.sync_snapshot_on_rename",
 	},
 	"Leave Type": {
 		"validate": "custom_hr.services.leave_auto_allocation.validate_leave_type",
