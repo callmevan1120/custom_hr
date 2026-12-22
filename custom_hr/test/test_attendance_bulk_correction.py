@@ -143,11 +143,45 @@ class TestAttendanceBulkCorrection(unittest.TestCase):
 		self.assertEqual(new_doc.late_entry, 0)
 		self.assertEqual(new_doc.early_exit, 0)
 		self.assertEqual(new_doc.missing_checkout, 0)
+		self.assertTrue(new_doc.flags.clear_missing_checkout)
 		new_doc.insert.assert_called_once()
 		new_doc.submit.assert_called_once()
 		self.assertEqual(mock_set_value.call_count, 2)
 		mock_set_value.assert_any_call("Employee Checkin", "CKIN-1", "attendance", "ATT-OLD-1-1", update_modified=False)
 		mock_set_value.assert_any_call("Employee Checkin", "CKIN-2", "attendance", "ATT-OLD-1-1", update_modified=False)
+
+	def test_live_clear_penalties_keeps_missing_checkout_zero_when_only_in_time_exists(self):
+		emp = frappe.get_all("Employee", filters={"status": "Active"}, fields=["name", "company"], limit=1)
+		if not emp:
+			return
+		frappe.db.savepoint("test_bulk_corr_missing_out")
+		try:
+			att = frappe.get_doc({
+				"doctype": "Attendance",
+				"employee": emp[0].name,
+				"company": emp[0].company,
+				"attendance_date": "2099-07-01",
+				"status": "Present",
+				"in_time": "2099-07-01 08:00:00",
+			}).insert(ignore_permissions=True)
+			att.submit()
+			self.assertEqual(frappe.db.get_value("Attendance", att.name, "missing_checkout"), 1)
+
+			res = svc.apply_bulk_correction(
+				action=svc.ACTION_CHANGE_STATUS,
+				reason="Bebaskan penalti tidak checkout",
+				attendance_names=[att.name],
+				new_status="Present",
+				clear_penalties=1,
+			)
+			self.assertEqual(res["processed"], 1)
+			amended = frappe.db.get_value(
+				"Attendance", {"amended_from": att.name, "docstatus": 1}, ["name", "missing_checkout"], as_dict=True
+			)
+			self.assertIsNotNone(amended)
+			self.assertEqual(amended.missing_checkout, 0)
+		finally:
+			frappe.db.rollback(save_point="test_bulk_corr_missing_out")
 
 	def test_live_cancel_and_status_change_roundtrip_rolled_back(self):
 		"""End-to-end check on a real Absent Attendance rolled back safely via savepoint."""

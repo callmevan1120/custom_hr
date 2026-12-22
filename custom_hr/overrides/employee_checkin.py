@@ -227,6 +227,22 @@ class CustomEmployeeCheckin(BaseEmployeeCheckin):
 
 		stamp_checkin_shift(self)
 
+	def on_trash(self):
+		if hasattr(super(), "on_trash"):
+			super().on_trash()
+		# Clear read-only references HR cannot edit manually; active (docstatus != 2) Attendances stay linked.
+		for field in ("source_checkin", "source_checkout"):
+			if frappe.db.has_column("Attendance", field):
+				att = frappe.qb.DocType("Attendance")
+				col = getattr(att, field)
+				frappe.qb.update(att).set(col, None).where((att.docstatus == 2) & (col == self.name)).run()
+		if frappe.db.has_column("Employee Checkin", "paired_checkin"):
+			ec = frappe.qb.DocType("Employee Checkin")
+			frappe.qb.update(ec).set(ec.paired_checkin, None).where(ec.paired_checkin == self.name).run()
+		if frappe.db.exists("DocType", "Grooming Check") and frappe.db.has_column("Grooming Check", "checkin"):
+			gc = frappe.qb.DocType("Grooming Check")
+			frappe.qb.update(gc).set(gc.checkin, None).where(gc.checkin == self.name).run()
+
 	def queue_realtime_attendance(self):
 		"""Mark attendance as soon as a check-out completes the day's pair.
 

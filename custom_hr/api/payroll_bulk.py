@@ -8,7 +8,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, strip_html
 
-from custom_hr.api.payroll_input import period_bounds
+from custom_hr.api.payroll_input import LATEST_SSA_SQL, period_bounds
 from custom_hr.services.payroll_access import (
 	company_matches_payroll_scope,
 	company_scope_sql,
@@ -50,6 +50,7 @@ def _create_targets(start, end) -> list[dict]:
 		FROM `tabSalary Structure Assignment` ssa
 		JOIN `tabEmployee` emp ON emp.name = ssa.employee
 		WHERE ssa.docstatus = 1 AND ssa.from_date <= %(end)s
+			AND {LATEST_SSA_SQL}
 			AND (emp.status = 'Active' OR emp.relieving_date >= %(start)s)
 			{emp_scope_clause}
 		GROUP BY ssa.company, ssa.payroll_payable_account
@@ -152,6 +153,7 @@ def get_preflight(month: str) -> dict:
 		FROM `tabSalary Structure Assignment` ssa
 		JOIN `tabEmployee` e ON e.name = ssa.employee
 		WHERE ssa.docstatus = 1 AND ssa.from_date <= %(end)s
+			AND {LATEST_SSA_SQL}
 			AND (e.status = 'Active' OR e.relieving_date >= %(start)s)
 			{emp_scope_clause}
 			AND (ssa.payroll_payable_account IS NULL OR ssa.payroll_payable_account = '')

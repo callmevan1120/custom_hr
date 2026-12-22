@@ -60,7 +60,7 @@ class LeaveCalendar {
 	// Every badge on a day: the leave statuses, then overtime request & approved overtime (one count per employee).
 	badge_types() {
 		return [
-			...this.leave_types().map(([key, label]) => [key, label, key === "rejected" ? "" : "leave"]),
+			...this.leave_types().map(([key, label]) => [key, label, key === "rejected" || key === "cancelled" ? "" : "leave"]),
 			...this.overtime_types().map(([key, label]) => [key, label, "overtime"]),
 		];
 	}
@@ -211,16 +211,17 @@ class LeaveCalendar {
 
 	item_status_key(item) {
 		if (item.kind === "overtime") {
-			const mapped = { overtime_request: "leave_request", approved_overtime: "approved_leave", rejected: "rejected" }[item.calendar_status];
+			const mapped = { overtime_request: "leave_request", approved_overtime: "approved_leave", rejected: "rejected", cancelled: "cancelled" }[item.calendar_status];
 			return mapped || this.overtime_tone(item.status);
 		}
 		return item.calendar_status || "leave_request";
 	}
 
 	overtime_badge(item) {
-		const key = item.calendar_status || ({ approved_leave: "approved_overtime", rejected: "rejected" }[this.overtime_tone(item.status)] || "overtime_request");
+		const key = item.calendar_status || ({ approved_leave: "approved_overtime", rejected: "rejected", cancelled: "cancelled" }[this.overtime_tone(item.status)] || "overtime_request");
 		if (key === "approved_overtime") return ["approved_overtime", __("Overtime")];
 		if (key === "rejected") return ["rejected", __("Overtime")];
+		if (key === "cancelled") return ["cancelled", __("Overtime")];
 		return ["overtime_request", __("Overtime Request")];
 	}
 

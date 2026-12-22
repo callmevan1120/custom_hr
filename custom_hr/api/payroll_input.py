@@ -23,6 +23,22 @@ from custom_hr.services.payroll_access import (
 PAGE = "payroll-period-input"
 CUTOFF_DAY = 25  # outlet period runs from the 26th of the previous month to the 25th
 
+# Restricts an `ssa` alias to each employee's single latest submitted SSA effective on or before %(end)s.
+LATEST_SSA_SQL = """
+	NOT EXISTS (
+		SELECT 1
+		FROM `tabSalary Structure Assignment` newer
+		WHERE newer.employee = ssa.employee
+			AND newer.docstatus = 1
+			AND newer.from_date <= %(end)s
+			AND (
+				newer.from_date > ssa.from_date
+				OR (newer.from_date = ssa.from_date AND newer.creation > ssa.creation)
+				OR (newer.from_date = ssa.from_date AND newer.creation = ssa.creation AND newer.name > ssa.name)
+			)
+	)
+"""
+
 
 def period_bounds(month: str) -> tuple[date, date]:
 	"""'2026-10' -> 26 Sep 2026 .. 25 Oct 2026."""
@@ -56,29 +72,35 @@ def _components() -> list[dict]:
 
 
 def _employees(start, end, company=None, search=None) -> list[dict]:
-	ssa = frappe.qb.DocType("Salary Structure Assignment")
-	emp = frappe.qb.DocType("Employee")
-	query = (
-		frappe.qb.from_(ssa)
-		.join(emp)
-		.on(emp.name == ssa.employee)
-		.select(emp.name.as_("employee"), emp.employee_name, ssa.company)
-		.distinct()
-		.where((ssa.docstatus == 1) & (ssa.from_date <= end))
-		.where((emp.status == "Active") | (emp.relieving_date >= start))
-		.orderby(ssa.company)
-		.orderby(emp.employee_name)
-	)
+	params = {"start": start, "end": end}
+	conditions = [
+		"ssa.docstatus = 1",
+		"ssa.from_date <= %(end)s",
+		LATEST_SSA_SQL,
+		"(emp.status = 'Active' OR emp.relieving_date >= %(start)s)",
+	]
 	if company:
-		query = query.where(ssa.company == company)
+		conditions.append("ssa.company = %(company)s")
+		params["company"] = company
 	if search:
-		query = query.where(emp.employee_name.like(f"%{search}%") | emp.name.like(f"%{search}%"))
+		conditions.append("(emp.employee_name LIKE %(search)s OR emp.name LIKE %(search)s)")
+		params["search"] = f"%{search}%"
 	scope = user_payroll_scope()
 	if scope == SCOPE_OUTLET:
-		query = query.where(emp.outlet.notnull() & (emp.outlet != ""))
+		conditions.append("emp.outlet IS NOT NULL AND emp.outlet != ''")
 	elif scope == SCOPE_PH:
-		query = query.where(emp.outlet.isnull() | (emp.outlet == ""))
-	return query.run(as_dict=True)
+		conditions.append("(emp.outlet IS NULL OR emp.outlet = '')")
+	return frappe.db.sql(
+		f"""
+		SELECT emp.name AS employee, emp.employee_name, ssa.company
+		FROM `tabSalary Structure Assignment` ssa
+		INNER JOIN `tabEmployee` emp ON emp.name = ssa.employee
+		WHERE {' AND '.join(conditions)}
+		ORDER BY ssa.company, emp.employee_name
+		""",
+		params,
+		as_dict=True,
+	)
 
 
 def _additional_salaries(employees, components, start, end) -> dict:

@@ -1,9 +1,10 @@
 import unittest
 from datetime import date, datetime
+from unittest.mock import patch
 
 import frappe
 
-from custom_hr.services.auto_absence import absent_dates, first_full_day
+from custom_hr.services.auto_absence import absent_dates, covered_dates, first_full_day, mark_department_absences
 
 WEEKDAYS = frappe._dict(shift_type="Pagi", enabled=1, days="Senin-Jumat")
 NOV_2 = date(2026, 11, 2)  # a Monday
@@ -24,3 +25,31 @@ class TestAbsentDates(unittest.TestCase):
 	def test_mid_day_activation_starts_the_next_day(self):
 		self.assertEqual(first_full_day(datetime(2026, 10, 26, 14, 45)), date(2026, 10, 27))
 		self.assertEqual(first_full_day(datetime(2026, 10, 26)), date(2026, 10, 26))
+
+	def test_covered_dates_includes_submitted_perjalanan_dinas_clamped_to_range(self):
+		trip = frappe._dict(from_date=date(2026, 11, 1), to_date=date(2026, 11, 4))
+		with (
+			patch("frappe.get_all", return_value=[]),
+			patch("frappe.db.exists", return_value=True),
+			patch("frappe.db.sql", return_value=[trip]),
+		):
+			days = covered_dates("EMP-1", date(2026, 11, 2), date(2026, 11, 6))
+		self.assertEqual(days, {date(2026, 11, 2), date(2026, 11, 3), date(2026, 11, 4)})
+
+	def test_mark_department_absences_excludes_outlet_employees(self):
+		seen_emp_filters = []
+
+		def fake_get_all(doctype, **kwargs):
+			if doctype == "Department":
+				return [frappe._dict(name="Ops", auto_shift_effective_from=datetime(2026, 11, 1))]
+			if doctype == "Outlet Shift":
+				return [WEEKDAYS]
+			if doctype == "Employee":
+				seen_emp_filters.append(kwargs.get("filters"))
+				return []
+			return []
+
+		with patch("frappe.get_all", side_effect=fake_get_all):
+			marked = mark_department_absences(until=date(2026, 11, 6))
+		self.assertEqual(marked, 0)
+		self.assertEqual(seen_emp_filters, [{"department": "Ops", "status": "Active", "outlet": ["is", "not set"]}])

@@ -3,6 +3,7 @@
 
 frappe.ui.form.on("Perjalanan Dinas", {
 	setup(frm) {
+		frm.ignore_doctypes_on_cancel_all = ["Attendance", "Employee Checkin"];
 		frm.set_query("employee", "employees", () => {
 			const filters = { status: "Active" };
 			if (frm.doc.company) {
@@ -13,6 +14,7 @@ frappe.ui.form.on("Perjalanan Dinas", {
 	},
 
 	refresh(frm) {
+		frm.ignore_doctypes_on_cancel_all = ["Attendance", "Employee Checkin"];
 		update_total_days(frm);
 	},
 

@@ -302,3 +302,54 @@ class TestBusinessTripIntegration(unittest.TestCase):
 		# Cancel deactivates lookup
 		trip.cancel()
 		self.assertIsNone(active_business_trip(emps[0].name, "2099-05-10"))
+
+	def test_cancel_and_delete_unlink_attendance_and_checkin(self):
+		company, emps = self._active_employees(1)
+		emp = emps[0]
+		trip = frappe.get_doc({
+			"doctype": "Perjalanan Dinas",
+			"company": company,
+			"from_date": "2099-05-20",
+			"to_date": "2099-05-20",
+			"destination": "Bandung",
+			"purpose": "Kunjungan",
+			"employees": [{"employee": emp.name}],
+		}).insert(ignore_permissions=True)
+		trip.submit()
+
+		checkin = frappe.get_doc({
+			"doctype": "Employee Checkin",
+			"employee": emp.name,
+			"log_type": "IN",
+			"time": "2099-05-20 08:00:00",
+			"skip_auto_attendance": 1,
+			"latitude": -6.2,
+			"longitude": 106.8,
+		})
+		checkin.flags.ignore_validate = True
+		checkin.perjalanan_dinas = trip.name
+		checkin.insert(ignore_permissions=True)
+
+		att = frappe.get_doc({
+			"doctype": "Attendance",
+			"employee": emp.name,
+			"company": company,
+			"attendance_date": "2099-05-20",
+			"status": "Present",
+		}).insert(ignore_permissions=True)
+		att.submit()
+		self.assertEqual(frappe.db.get_value("Attendance", att.name, "perjalanan_dinas"), trip.name)
+
+		# Cancel must NOT cascade-cancel Attendance and must clear read-only links on both Attendance & Checkin
+		trip.reload()
+		trip.cancel()
+		self.assertEqual(trip.docstatus, 2)
+		self.assertEqual(frappe.db.get_value("Attendance", att.name, "docstatus"), 1)
+		self.assertIsNone(frappe.db.get_value("Attendance", att.name, "perjalanan_dinas"))
+		self.assertIsNone(frappe.db.get_value("Employee Checkin", checkin.name, "perjalanan_dinas"))
+
+		# Re-stamp link on cancelled doc edge case and verify delete also unlinks cleanly
+		frappe.db.set_value("Employee Checkin", checkin.name, "perjalanan_dinas", trip.name, update_modified=False)
+		frappe.delete_doc("Perjalanan Dinas", trip.name, ignore_permissions=True)
+		self.assertFalse(frappe.db.exists("Perjalanan Dinas", trip.name))
+		self.assertIsNone(frappe.db.get_value("Employee Checkin", checkin.name, "perjalanan_dinas"))

@@ -67,7 +67,8 @@ def fill_attendance_penalties(doc, method=None):
 	)
 	doc.jam_izin = izin_hours(doc.employee, doc.start_date, doc.end_date)
 	overtime = paid_overtime(doc.start_date, doc.end_date, doc.employee)
-	doc.jam_lembur = flt(sum(hours_to_hmm(row.hours) for row in overtime.values()), 2)
+	# Sum decimal hours first, then convert once to H.MM (avoids base-10 overflow like 1.30 + 1.30 = 2.60).
+	doc.jam_lembur = hours_to_hmm(sum(row.hours for row in overtime.values()))
 	overtime_amounts = overtime_pay_by_component(doc.employee, overtime, doc.start_date, doc.end_date)
 	doc._overtime_by_component = overtime_amounts
 	doc.upah_lembur_reguler = flt(overtime_amounts.get("Lembur Reguler"), 2)

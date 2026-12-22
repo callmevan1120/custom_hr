@@ -155,6 +155,14 @@ class TestPayrollPenalties(unittest.TestCase):
 		self.hours.assert_called_once_with("2026-09-26", "2026-10-25", "EMP")
 		self.pay.assert_called_once_with("EMP", overtime, "2026-09-26", "2026-10-25")
 
+		# Fractional minutes must carry into hours (1.5h + 1.5h = 3.00, NOT 2.60; 1.75h + 1.75h = 3.30, NOT 2.90)
+		doc2 = slip()
+		self.fill(doc2, [], overtime={("EMP", "2026-10-01"): frappe._dict(hours=1.5, overtime_type="A"), ("EMP", "2026-10-02"): frappe._dict(hours=1.5, overtime_type="A")})
+		self.assertEqual(doc2.jam_lembur, 3.0)
+		doc3 = slip()
+		self.fill(doc3, [], overtime={("EMP", "2026-10-01"): frappe._dict(hours=1.75, overtime_type="A"), ("EMP", "2026-10-02"): frappe._dict(hours=1.75, overtime_type="A")})
+		self.assertEqual(doc3.jam_lembur, 3.3)
+
 	def test_approved_hourly_leave_of_the_slip_period_lands_as_jam_izin(self):
 		doc = slip()
 		self.fill(doc, [])

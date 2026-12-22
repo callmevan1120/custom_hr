@@ -42,6 +42,67 @@ class TestAdvanceBulk(unittest.TestCase):
 		self.assertEqual(len(result), 1)
 		self.assertEqual((result[0]["name"], result[0]["remaining_amount"]), ("HR-EAD-1", 250000.0))
 
+	def test_eligible_and_bulk_deduct_subtract_return_amount(self):
+		rows = [
+			frappe._dict(
+				name="HR-EAD-PART",
+				employee="E1",
+				employee_name="Budi",
+				company="PT A",
+				currency="IDR",
+				posting_date=date(2026, 9, 21),
+				paid_amount=500000,
+				claimed_amount=100000,
+				return_amount=150000,
+			),
+			frappe._dict(
+				name="HR-EAD-FULL",
+				employee="E2",
+				employee_name="Sari",
+				company="PT A",
+				currency="IDR",
+				posting_date=date(2026, 9, 21),
+				paid_amount=300000,
+				claimed_amount=100000,
+				return_amount=200000,
+			),
+		]
+		result = svc.eligible_advances(rows=rows, scheduled={"HR-EAD-PART": 50000})
+		self.assertEqual(len(result), 1)
+		self.assertEqual(
+			(result[0]["name"], result[0]["return_amount"], result[0]["remaining_amount"]),
+			("HR-EAD-PART", 150000.0, 200000.0),
+		)
+
+		adv = frappe._dict(
+			doctype="Employee Advance",
+			name="HR-EAD-PART",
+			employee="E1",
+			employee_name="Budi",
+			company="PT A",
+			currency="IDR",
+			docstatus=1,
+			repay_unclaimed_amount_from_salary=1,
+			paid_amount=500000,
+			claimed_amount=100000,
+			return_amount=150000,
+		)
+		fake_add = frappe._dict(name="HR-ADS-PART")
+		fake_add.insert = lambda: None
+		fake_add.submit = lambda: None
+		with (
+			patch("frappe.has_permission", return_value=True),
+			patch("frappe.db.get_value", return_value=frappe._dict(name="Kasbon", type="Deduction", disabled=0)),
+			patch.object(svc, "_scheduled_returns", return_value={"HR-EAD-PART": 50000}),
+			patch("frappe.db.savepoint"),
+			patch("frappe.get_doc", return_value=adv),
+			patch.object(svc, "create_return_through_additional_salary", return_value=fake_add),
+			patch.object(svc, "_recalculate_draft_slips", return_value=0),
+		):
+			out = svc.bulk_deduct_from_salary(["HR-EAD-PART"], "Kasbon", "2026-10-25")
+		self.assertEqual(fake_add.amount, 200000.0)
+		self.assertEqual(out["created"][0]["amount"], 200000.0)
+
 	def test_bulk_deduct_requires_permission_and_deduction_component(self):
 		with patch("frappe.has_permission", return_value=False):
 			self.assertRaises(frappe.PermissionError, svc.get_deduct_targets)
