@@ -47,3 +47,5 @@ custom_hr.patches.add_attendance_report_to_hrm
 custom_hr.patches.backfill_offshift_attendances
 custom_hr.patches.add_attendance_grooming_fields
 custom_hr.patches.add_user_activity_monitor_sidebar
+custom_hr.patches.add_bpjs_proof_sidebar
+custom_hr.patches.optimize_hrm_sidebar

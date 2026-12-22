@@ -1,0 +1,376 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "format:BPJS-{employee}-{period_month}",
+ "creation": "2026-12-21 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "employee",
+  "employee_name",
+  "company",
+  "outlet",
+  "department",
+  "column_break_main",
+  "period_month",
+  "submitted_at",
+  "ocr_status",
+  "review_status",
+  "auto_approved",
+  "preview_section",
+  "proof_preview_html",
+  "kesehatan_section",
+  "kesehatan_image",
+  "kesehatan_expected_amount",
+  "kesehatan_detected_amount",
+  "kesehatan_matched",
+  "column_break_kesehatan",
+  "kesehatan_detected_name",
+  "kesehatan_name_score",
+  "kesehatan_summary",
+  "kesehatan_hash",
+  "kesehatan_ocr_text",
+  "kt_section",
+  "kt_image",
+  "kt_expected_amount",
+  "kt_detected_amount",
+  "kt_matched",
+  "column_break_kt",
+  "kt_detected_name",
+  "kt_name_score",
+  "kt_summary",
+  "kt_hash",
+  "kt_ocr_text",
+  "review_section",
+  "match_summary",
+  "duplicate_warning",
+  "review_note",
+  "column_break_review",
+  "reviewed_by",
+  "reviewed_on"
+ ],
+ "fields": [
+  {
+   "fieldname": "employee",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Employee",
+   "options": "Employee",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fetch_from": "employee.employee_name",
+   "fieldname": "employee_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Employee Name",
+   "read_only": 1
+  },
+  {
+   "fetch_from": "employee.company",
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Company",
+   "options": "Company",
+   "read_only": 1
+  },
+  {
+   "fetch_from": "employee.outlet",
+   "fieldname": "outlet",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Outlet",
+   "options": "Outlet",
+   "read_only": 1
+  },
+  {
+   "fetch_from": "employee.department",
+   "fieldname": "department",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Department",
+   "options": "Department",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_main",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Format YYYY-MM, mis. 2026-12",
+   "fieldname": "period_month",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Periode Bulan",
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "submitted_at",
+   "fieldtype": "Datetime",
+   "label": "Dikirim Pada",
+   "read_only": 1
+  },
+  {
+   "default": "Menunggu",
+   "fieldname": "ocr_status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Status OCR",
+   "options": "Menunggu\nCocok\nPerlu Cek\nGagal Baca",
+   "read_only": 1
+  },
+  {
+   "default": "Perlu Cek",
+   "fieldname": "review_status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Status Review",
+   "options": "Perlu Cek\nDisetujui\nDitolak"
+  },
+  {
+   "default": "0",
+   "fieldname": "auto_approved",
+   "fieldtype": "Check",
+   "label": "Disetujui Otomatis (OCR)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "preview_section",
+   "fieldtype": "Section Break",
+   "label": "Preview Bukti Bayar"
+  },
+  {
+   "fieldname": "proof_preview_html",
+   "fieldtype": "HTML",
+   "label": "Preview"
+  },
+  {
+   "fieldname": "kesehatan_section",
+   "fieldtype": "Section Break",
+   "label": "BPJS Kesehatan"
+  },
+  {
+   "fieldname": "kesehatan_image",
+   "fieldtype": "Attach Image",
+   "label": "Gambar BPJS Kesehatan",
+   "reqd": 1
+  },
+  {
+   "default": "35000",
+   "fieldname": "kesehatan_expected_amount",
+   "fieldtype": "Currency",
+   "label": "Nominal Acuan Kesehatan",
+   "read_only": 1
+  },
+  {
+   "fieldname": "kesehatan_detected_amount",
+   "fieldtype": "Currency",
+   "label": "Nominal Terbaca Kesehatan",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "kesehatan_matched",
+   "fieldtype": "Check",
+   "label": "Kesehatan Cocok",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_kesehatan",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "kesehatan_detected_name",
+   "fieldtype": "Data",
+   "label": "Baris Nama Terbaca (Kesehatan)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "kesehatan_name_score",
+   "fieldtype": "Float",
+   "label": "Skor Nama Kesehatan (%)",
+   "precision": "1",
+   "read_only": 1
+  },
+  {
+   "fieldname": "kesehatan_summary",
+   "fieldtype": "Small Text",
+   "label": "Ringkasan Kesehatan",
+   "read_only": 1
+  },
+  {
+   "fieldname": "kesehatan_hash",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Hash Gambar Kesehatan",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "kesehatan_ocr_text",
+   "fieldtype": "Long Text",
+   "label": "Teks OCR Kesehatan",
+   "read_only": 1
+  },
+  {
+   "fieldname": "kt_section",
+   "fieldtype": "Section Break",
+   "label": "BPJS Ketenagakerjaan"
+  },
+  {
+   "fieldname": "kt_image",
+   "fieldtype": "Attach Image",
+   "label": "Gambar BPJS Ketenagakerjaan",
+   "reqd": 1
+  },
+  {
+   "default": "36800",
+   "fieldname": "kt_expected_amount",
+   "fieldtype": "Currency",
+   "label": "Nominal Acuan Ketenagakerjaan",
+   "read_only": 1
+  },
+  {
+   "fieldname": "kt_detected_amount",
+   "fieldtype": "Currency",
+   "label": "Nominal Terbaca Ketenagakerjaan",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "kt_matched",
+   "fieldtype": "Check",
+   "label": "Ketenagakerjaan Cocok",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_kt",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "kt_detected_name",
+   "fieldtype": "Data",
+   "label": "Baris Nama Terbaca (Ketenagakerjaan)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "kt_name_score",
+   "fieldtype": "Float",
+   "label": "Skor Nama Ketenagakerjaan (%)",
+   "precision": "1",
+   "read_only": 1
+  },
+  {
+   "fieldname": "kt_summary",
+   "fieldtype": "Small Text",
+   "label": "Ringkasan Ketenagakerjaan",
+   "read_only": 1
+  },
+  {
+   "fieldname": "kt_hash",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Hash Gambar Ketenagakerjaan",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "kt_ocr_text",
+   "fieldtype": "Long Text",
+   "label": "Teks OCR Ketenagakerjaan",
+   "read_only": 1
+  },
+  {
+   "fieldname": "review_section",
+   "fieldtype": "Section Break",
+   "label": "Verifikasi & Review HRD"
+  },
+  {
+   "fieldname": "match_summary",
+   "fieldtype": "Small Text",
+   "label": "Ringkasan Verifikasi",
+   "read_only": 1
+  },
+  {
+   "fieldname": "duplicate_warning",
+   "fieldtype": "Small Text",
+   "label": "Peringatan Duplikat",
+   "read_only": 1
+  },
+  {
+   "fieldname": "review_note",
+   "fieldtype": "Small Text",
+   "label": "Catatan HRD"
+  },
+  {
+   "fieldname": "column_break_review",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "reviewed_by",
+   "fieldtype": "Link",
+   "label": "Direview Oleh",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reviewed_on",
+   "fieldtype": "Datetime",
+   "label": "Direview Pada",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-12-21 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "HRM",
+ "name": "BPJS Payment Proof",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR Manager",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR User",
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "employee_name",
+ "track_changes": 1
+}

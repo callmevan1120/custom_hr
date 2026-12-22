@@ -633,6 +633,73 @@
  },
  {
   "doctype": "Custom Field",
+  "dt": "HR Settings",
+  "name": "HR Settings-bpjs_proof_section",
+  "fieldname": "bpjs_proof_section",
+  "fieldtype": "Section Break",
+  "label": "Bukti Bayar BPJS (Kru Outlet)",
+  "insert_after": "grooming_deadline_minutes",
+  "module": "HRM"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "HR Settings",
+  "name": "HR Settings-bpjs_proof_kesehatan_amount",
+  "fieldname": "bpjs_proof_kesehatan_amount",
+  "fieldtype": "Currency",
+  "label": "Nominal Bukti BPJS Kesehatan",
+  "default": "35000",
+  "description": "Nominal persis yang dicocokkan OCR pada bukti bayar BPJS Kesehatan kru outlet.",
+  "insert_after": "bpjs_proof_section",
+  "module": "HRM"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "HR Settings",
+  "name": "HR Settings-bpjs_proof_kt_amount",
+  "fieldname": "bpjs_proof_kt_amount",
+  "fieldtype": "Currency",
+  "label": "Nominal Bukti BPJS Ketenagakerjaan",
+  "default": "36800",
+  "description": "Nominal persis yang dicocokkan OCR pada bukti bayar BPJS Ketenagakerjaan kru outlet.",
+  "insert_after": "bpjs_proof_kesehatan_amount",
+  "module": "HRM"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "HR Settings",
+  "name": "HR Settings-bpjs_proof_column",
+  "fieldname": "bpjs_proof_column",
+  "fieldtype": "Column Break",
+  "insert_after": "bpjs_proof_kt_amount",
+  "module": "HRM"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "HR Settings",
+  "name": "HR Settings-bpjs_proof_open_day",
+  "fieldname": "bpjs_proof_open_day",
+  "fieldtype": "Int",
+  "label": "Tanggal Buka Upload BPJS",
+  "default": "26",
+  "description": "Tanggal awal tiap bulan (1-31) menu & upload bukti BPJS dibuka untuk kru outlet.",
+  "insert_after": "bpjs_proof_column",
+  "module": "HRM"
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "HR Settings",
+  "name": "HR Settings-bpjs_proof_close_day",
+  "fieldname": "bpjs_proof_close_day",
+  "fieldtype": "Int",
+  "label": "Tanggal Tutup Upload BPJS",
+  "default": "30",
+  "description": "Tanggal akhir tiap bulan (1-31) menu & upload bukti BPJS dibuka untuk kru outlet.",
+  "insert_after": "bpjs_proof_open_day",
+  "module": "HRM"
+ },
+ {
+  "doctype": "Custom Field",
   "dt": "Employee Checkin",
   "name": "Employee Checkin-outlet_shift_section",
   "fieldname": "outlet_shift_section",

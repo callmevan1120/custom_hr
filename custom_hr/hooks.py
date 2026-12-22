@@ -191,6 +191,7 @@ doc_events = {
 		"after_rename": "custom_hr.services.outlet_checkin.sync_snapshot_on_rename",
 	},
 	"HR Settings": {
+		"validate": "custom_hr.services.bpjs_proof_ocr.validate_hr_settings",
 		"on_update": "custom_hr.services.employee_nip.keep_visible",
 	},
 	"Leave Application": {
@@ -429,6 +430,12 @@ fixtures = [
 					"HR Settings-face_match_threshold",
 					"HR Settings-face_enroll_samples",
 					"HR Settings-grooming_deadline_minutes",
+					"HR Settings-bpjs_proof_section",
+					"HR Settings-bpjs_proof_kesehatan_amount",
+					"HR Settings-bpjs_proof_kt_amount",
+					"HR Settings-bpjs_proof_column",
+					"HR Settings-bpjs_proof_open_day",
+					"HR Settings-bpjs_proof_close_day",
 					"Employee-dependents",
 					"Employee-nik",
 					"Payroll Settings-hrm_accounting_tax_tab",

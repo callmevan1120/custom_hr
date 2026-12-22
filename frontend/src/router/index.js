@@ -7,6 +7,7 @@ import claimRoutes from "./claims"
 import employeeAdvanceRoutes from "./advances"
 import driverReportRoutes from "./driver_report"
 import groomingRoutes from "./grooming"
+import bpjsRoutes from "./bpjs"
 import overtimeRoutes from "./overtime"
 import salarySlipRoutes from "./salary_slips"
 
@@ -91,6 +92,7 @@ const routes = [
 	...employeeAdvanceRoutes,
 	...driverReportRoutes,
 	...groomingRoutes,
+	...bpjsRoutes,
 	...overtimeRoutes,
 	...salarySlipRoutes,
 ]

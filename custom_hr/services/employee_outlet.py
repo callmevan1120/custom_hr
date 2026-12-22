@@ -11,10 +11,13 @@ def fill_outlet(doc, method=None):
 
 @frappe.whitelist()
 def get_current_employee_info() -> dict:
-	"""hrms.api.get_current_employee_info plus the Outlet, so the app can tell outlet from department staff."""
+	"""hrms.api.get_current_employee_info plus the Outlet and server-side BPJS menu window flag."""
 	from hrms.api import get_current_employee_info as hrms_get_current_employee_info
+	from custom_hr.services.bpjs_proof_ocr import is_bpjs_upload_window_open
 
 	info = hrms_get_current_employee_info()
 	if info:
-		info["outlet"] = frappe.db.get_value("Employee", info["name"], "outlet")
+		outlet = frappe.db.get_value("Employee", info["name"], "outlet")
+		info["outlet"] = outlet
+		info["bpjs_proof_open"] = bool(outlet and is_bpjs_upload_window_open())
 	return info
