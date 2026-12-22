@@ -396,8 +396,9 @@
     "type": "Link"
    }
   ],
+  "app": "hrms",
   "modified": "2026-10-07 14:30:00",
-  "module": "HR",
+  "module": "Shift and Attendance",
   "module_onboarding": null,
   "name": "Shift & Attendance",
   "number_cards": [],

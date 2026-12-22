@@ -416,7 +416,6 @@ def scoped_query_report_run(
 		res = _run(
 			report_name=report_name,
 			filters=filters,
-			user=user,
 			ignore_prepared_report=ignore_prepared_report,
 			custom_columns=custom_columns,
 			is_tree=is_tree,
@@ -429,7 +428,6 @@ def scoped_query_report_run(
 	return _run(
 		report_name=report_name,
 		filters=filters,
-		user=user,
 		ignore_prepared_report=ignore_prepared_report,
 		custom_columns=custom_columns,
 		is_tree=is_tree,

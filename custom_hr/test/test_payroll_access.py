@@ -414,3 +414,11 @@ class TestPayrollAccess(unittest.TestCase):
 		out_report_emps = {r.get("employee") for r in (res_out.get("result") or []) if isinstance(r, dict) and r.get("employee")}
 		if out_report_emps:
 			self.assertTrue(all(bool(o) for o in frappe.get_all("Employee", filters={"name": ["in", list(out_report_emps)]}, pluck="outlet")))
+
+	def test_scoped_query_report_run_ignores_caller_user_arg(self):
+		from unittest.mock import patch
+
+		frappe.set_user(self.user_mgr_ph)
+		with patch("frappe.desk.query_report._run", return_value={"result": []}) as mock_run:
+			scoped_query_report_run("Salary Register", filters={"company": self.ph_emp.company}, user="Administrator")
+		self.assertNotIn("user", mock_run.call_args.kwargs)
