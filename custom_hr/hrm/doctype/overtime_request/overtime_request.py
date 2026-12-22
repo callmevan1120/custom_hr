@@ -20,7 +20,7 @@ Overtime Slip -> Additional Salary.
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import add_days, flt, get_time, getdate, now_datetime
+from frappe.utils import add_days, cint, flt, get_time, getdate, now_datetime
 
 from custom_hr.api.roster import HR_ROLES
 from custom_hr.services.department_approvers import department_approvers
@@ -33,7 +33,7 @@ from custom_hr.services.overtime_approval import (
 	protect_employee_decisions,
 )
 
-FINAL_STATES = ("Disetujui", "Ditolak")
+FINAL_STATES = ("Disetujui", "Ditolak", "Dibatalkan")
 
 
 def checkin_shift(employee, day):
@@ -60,7 +60,7 @@ def stamp_checkin_shift(checkin):
 		filters={"employee": checkin.employee, "parenttype": "Overtime Request", "shift": ["is", "not set"]},
 		fields=["name", "parent"],
 	)
-	same_day = set(frappe.get_all("Overtime Request", filters={"name": ["in", [row.parent for row in rows]], "date": day}, pluck="name")) if rows else set()
+	same_day = set(frappe.get_all("Overtime Request", filters={"name": ["in", [row.parent for row in rows]], "date": day, "docstatus": ["!=", 2]}, pluck="name")) if rows else set()
 	for row in rows:
 		if row.parent in same_day:
 			# a plain column write: a decided request must keep its approval history untouched
@@ -69,6 +69,10 @@ def stamp_checkin_shift(checkin):
 
 
 class OvertimeRequest(Document):
+	# Cancelling an Overtime Request unlinks Attendance overtime fields and drops Overtime List rows
+	# in on_cancel; never block cancel or cascade-cancel Attendance.
+	ignore_linked_doctypes = ("Attendance", "Overtime List")
+
 	def validate(self):
 		protect_employee_decisions(self)
 		self.fetch_outlet_details()
@@ -120,10 +124,25 @@ class OvertimeRequest(Document):
 		if self.flags.get("employee_decision_token") is not DECISION_TOKEN:
 			return super().validate_workflow()
 
+	def before_update_after_submit(self):
+		self.validate()
+
 	def on_update(self):
+		if cint(self.docstatus) == 2 or self.status == "Dibatalkan":
+			frappe.db.delete("Overtime List", {"overtime_request": self.name})
+			return
 		if self.status == "Disetujui" or self.flags.get("employee_decision_token") is DECISION_TOKEN:
 			self.stamp_assignments()
 		self.sync_overtime_list()
+
+	def on_update_after_submit(self):
+		self.on_update()
+
+	def before_cancel(self):
+		self.status = "Dibatalkan"
+
+	def on_cancel(self):
+		frappe.db.delete("Overtime List", {"overtime_request": self.name})
 
 	def on_trash(self):
 		frappe.db.delete("Overtime List", {"overtime_request": self.name})
@@ -137,32 +156,33 @@ class OvertimeRequest(Document):
 			)
 		}
 		approved_employees = set()
-		for row in self.employees:
-			if employee_state(self, row) != "Disetujui":
-				continue
-			approved_employees.add(row.employee)
-			values = {
-				"employee_name": row.employee_name,
-				"company": self.company,
-				"outlet": self.outlet,
-				"date": self.date,
-				"overtime_type": self.overtime_type,
-				"shift": row.shift,
-				"start_time": self.start_time,
-				"end_time": self.end_time,
-				"planned_hours": self.planned_hours,
-				"reason": self.reason,
-			}
-			if row.employee not in listed:
-				frappe.get_doc({
-					"doctype": "Overtime List",
-					"overtime_request": self.name,
-					"employee": row.employee,
-					"approved_by": row.get("decision_by") or frappe.session.user,
-					**values,
-				}).insert(ignore_permissions=True)  # nobody may create these by hand; the approval writes them
-			else:
-				frappe.db.set_value("Overtime List", listed[row.employee], values, update_modified=False)
+		if cint(self.docstatus) != 2 and self.status != "Dibatalkan":
+			for row in self.employees:
+				if employee_state(self, row) != "Disetujui":
+					continue
+				approved_employees.add(row.employee)
+				values = {
+					"employee_name": row.employee_name,
+					"company": self.company,
+					"outlet": self.outlet,
+					"date": self.date,
+					"overtime_type": self.overtime_type,
+					"shift": row.shift,
+					"start_time": self.start_time,
+					"end_time": self.end_time,
+					"planned_hours": self.planned_hours,
+					"reason": self.reason,
+				}
+				if row.employee not in listed:
+					frappe.get_doc({
+						"doctype": "Overtime List",
+						"overtime_request": self.name,
+						"employee": row.employee,
+						"approved_by": row.get("decision_by") or frappe.session.user,
+						**values,
+					}).insert(ignore_permissions=True)  # nobody may create these by hand; the approval writes them
+				else:
+					frappe.db.set_value("Overtime List", listed[row.employee], values, update_modified=False)
 		for employee, list_name in listed.items():
 			if employee not in approved_employees:
 				frappe.delete_doc("Overtime List", list_name, ignore_permissions=True, force=True)
@@ -298,14 +318,15 @@ class OvertimeRequest(Document):
 			row.shift = row.shift or checkin_shift(row.employee, self.date) or (assignment[0].shift_type if assignment else None)
 
 	def validate_no_duplicate(self):
-		employees = [row.employee for row in self.employees if employee_state(self, row) != "Ditolak"]
+		employees = [row.employee for row in self.employees if employee_state(self, row) not in ("Ditolak", "Dibatalkan")]
 		if not employees:
 			return
 		other_requests = frappe.get_all(
 			"Overtime Request",
 			filters={
 				"date": self.date,
-				"status": ["!=", "Ditolak"],
+				"docstatus": ["!=", 2],
+				"status": ["not in", ["Ditolak", "Dibatalkan"]],
 				"name": ["!=", self.name or ""],
 			},
 			pluck="name",
@@ -319,7 +340,7 @@ class OvertimeRequest(Document):
 			fields=["employee", "approval_state"],
 			ignore_permissions=True,
 		)
-		duplicates = [row for row in duplicates if row.get("approval_state") != "Ditolak"]
+		duplicates = [row for row in duplicates if row.get("approval_state") not in ("Ditolak", "Dibatalkan")]
 		if duplicates:
 			names = ", ".join(
 				frappe.db.get_value("Employee", row.employee, "employee_name") or row.employee
@@ -361,6 +382,8 @@ class OvertimeRequest(Document):
 		return "Menunggu HRD"
 
 	def stamp_assignments(self):
+		if cint(self.docstatus) == 2 or self.status == "Dibatalkan":
+			return
 		stamped = 0
 		for row in self.employees:
 			if employee_state(self, row) != "Disetujui":

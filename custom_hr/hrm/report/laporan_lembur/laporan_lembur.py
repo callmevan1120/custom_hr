@@ -61,7 +61,9 @@ def get_data(filters):
 		conditions.append("otr.outlet = %(outlet)s")
 		values.outlet = filters.outlet
 	if filters.get("status"):
-		conditions.append("COALESCE(NULLIF(otre.approval_state, ''), otr.status) = %(status)s")
+		conditions.append(
+			"CASE WHEN otr.docstatus = 2 THEN 'Dibatalkan' ELSE COALESCE(NULLIF(otre.approval_state, ''), otr.status) END = %(status)s"
+		)
 		values.status = filters.status
 
 	if not _sees_all(frappe.session.user):
@@ -81,7 +83,7 @@ def get_data(filters):
 		select
 			otr.date, otr.outlet, otre.employee_name, otre.shift,
 			otr.planned_hours, otr.overtime_type,
-			COALESCE(NULLIF(otre.approval_state, ''), otr.status) AS status,
+			CASE WHEN otr.docstatus = 2 THEN 'Dibatalkan' ELSE COALESCE(NULLIF(otre.approval_state, ''), otr.status) END AS status,
 			att.actual_overtime_duration as actual_hours
 		from `tabOvertime Request` otr
 		join `tabOvertime Request Employee` otre on otre.parent = otr.name
@@ -89,6 +91,7 @@ def get_data(filters):
 			on att.employee = otre.employee
 			and att.attendance_date = otr.date
 			and att.docstatus = 1
+			and otr.docstatus != 2
 			and ifnull(att.overtime_type, '') != ''
 		where {0}
 		order by otr.date desc, otre.employee_name

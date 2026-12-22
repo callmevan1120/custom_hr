@@ -25,7 +25,7 @@ frappe.query_reports["Laporan Lembur"] = {
 			label: __("Status"),
 			fieldtype: "Select",
 			options:
-				"\nMenunggu Leader\nMenunggu SPV\nMenunggu HRD\nDisetujui\nDitolak",
+				"\nMenunggu Leader\nMenunggu SPV\nMenunggu HRD\nDisetujui\nDitolak\nDibatalkan",
 		},
 	],
 };

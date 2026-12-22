@@ -212,7 +212,7 @@ def get_preflight(month: str) -> dict:
 		row
 		for row in frappe.get_all(
 			"Overtime Request",
-			filters={"date": ["between", [start, end]], "status": ["not in", ["Disetujui", "Ditolak"]]},
+			filters={"date": ["between", [start, end]], "docstatus": 0, "status": ["not in", ["Disetujui", "Ditolak", "Dibatalkan"]]},
 			fields=["name", "company", "date", "status", "planned_hours"],
 			order_by="date asc, company asc",
 		)

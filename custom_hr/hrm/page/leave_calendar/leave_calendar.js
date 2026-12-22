@@ -305,9 +305,9 @@ class LeaveCalendar {
 		}
 	}
 
-	// Overtime stages reuse the leave colours: pending, approved, rejected.
+	// Overtime stages reuse the leave colours: pending, approved, rejected, cancelled.
 	overtime_tone(status) {
-		return { Disetujui: "approved_leave", Ditolak: "rejected" }[status] || "leave_request";
+		return { Disetujui: "approved_leave", Ditolak: "rejected", Dibatalkan: "cancelled" }[status] || "leave_request";
 	}
 
 	// HRD uses H.MM notation for overtime hours (e.g. 2 jam 30 menit -> "2.30", 2 jam -> "2").

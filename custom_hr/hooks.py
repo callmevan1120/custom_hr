@@ -184,6 +184,8 @@ doc_events = {
 	},
 	"Overtime Request": {
 		"on_update": "custom_hr.services.attendance_overtime.stamp_request_attendances",
+		"on_update_after_submit": "custom_hr.services.attendance_overtime.stamp_request_attendances",
+		"on_cancel": "custom_hr.services.attendance_overtime.clear_request_attendances",
 		"on_trash": "custom_hr.services.attendance_overtime.clear_request_attendances",
 	},
 	"Employee": {
@@ -475,13 +477,13 @@ fixtures = [
 			[
 				"name",
 				"in",
-				["Menunggu Leader", "Menunggu SPV", "Menunggu HRD", "Disetujui", "Ditolak"],
+				["Menunggu Leader", "Menunggu SPV", "Menunggu HRD", "Disetujui", "Ditolak", "Dibatalkan"],
 			]
 		],
 	},
 	{
 		"doctype": "Workflow Action Master",
-		"filters": [["name", "in", ["Setujui", "Tolak"]]],
+		"filters": [["name", "in", ["Setujui", "Tolak", "Batalkan"]]],
 	},
 	{"doctype": "Salary Component", "filters": [["name", "in", ["Lembur", "Tunjangan Tetap"]]]},
 	{

@@ -43,5 +43,14 @@
   "name": "Ditolak",
   "style": "",
   "workflow_state_name": "Ditolak"
+ },
+ {
+  "docstatus": 0,
+  "doctype": "Workflow State",
+  "icon": null,
+  "modified": "2026-12-22 11:00:00.000000",
+  "name": "Dibatalkan",
+  "style": "Danger",
+  "workflow_state_name": "Dibatalkan"
  }
 ]

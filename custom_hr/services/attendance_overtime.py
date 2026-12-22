@@ -161,7 +161,7 @@ def sync_existing_attendances() -> None:
 	pairs: set[tuple[str, object]] = set()
 	requests = frappe.get_all(
 		"Overtime Request",
-		filters={"status": ["!=", "Ditolak"]},
+		filters={"docstatus": ["!=", 2], "status": ["not in", ["Ditolak", "Dibatalkan"]]},
 		fields=["name", "date"],
 		ignore_permissions=True,
 	)

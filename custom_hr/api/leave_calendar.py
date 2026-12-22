@@ -146,7 +146,9 @@ def _leave_calendar_status(doc):
 	return "leave_request"
 
 
-def _overtime_calendar_status(state):
+def _overtime_calendar_status(state, docstatus=0):
+	if cint(docstatus) == 2 or state == "Dibatalkan":
+		return "cancelled"
 	if state == "Disetujui":
 		return "approved_overtime"
 	if state == "Ditolak":
@@ -190,7 +192,9 @@ def _request(doc, kind, actions, workflow, overtime_row=None, attachments=None):
 		details = f"{start_text} – {end_text} ({format_hmm(doc.planned_hours)} " + _("hours") + ")"
 		description = doc.get("reason") or ""
 		can_edit_hours = bool(actions) or (
-			employee_state(doc, overtime_row) == "Disetujui" and can_edit_approved_overtime()
+			employee_state(doc, overtime_row) == "Disetujui"
+			and cint(doc.get("docstatus")) != 2
+			and can_edit_approved_overtime()
 		)
 		overtime = {
 			"start_time": start_text,
@@ -202,7 +206,7 @@ def _request(doc, kind, actions, workflow, overtime_row=None, attachments=None):
 	return {
 		"doctype": doc.doctype, "name": doc.name, "kind": kind,
 		"employee": employees[0]["employee"],
-		"calendar_status": _leave_calendar_status(doc) if kind == "leave" else _overtime_calendar_status(employee_state(doc, overtime_row)),
+		"calendar_status": _leave_calendar_status(doc) if kind == "leave" else _overtime_calendar_status(employee_state(doc, overtime_row), doc.get("docstatus")),
 		"from_date": str(start), "to_date": str(end), "employees": employees,
 		"status": overtime_stage_label(doc, employee_state(doc, overtime_row)) if overtime_row else (stage_label(doc.get(workflow.workflow_state_field), doc) if workflow else doc.status),
 		"details": details, "description": description, "company": doc.company,
@@ -257,8 +261,7 @@ def get_leave_calendar(start_date, end_date, employee=None, company=None, kind=N
 			if department:
 				filters["department"] = department
 		else:
-			filters["docstatus"] = 0
-			filters["date"] = ["between", [start, end]]  # every stage, approved and rejected included, like leave
+			filters["date"] = ["between", [start, end]]  # every stage, approved, rejected, and cancelled included, like leave
 		# Never use get_all/ignore_permissions: list counts must not leak other teams.
 		rows = frappe.get_list(doctype, filters=filters, fields=["name"], order_by="creation asc", limit_page_length=MAX_REQUESTS + 1)
 		if len(rows) > MAX_REQUESTS:
@@ -337,10 +340,10 @@ def get_leave_counts(start_date, end_date, employee=None, company=None, departme
 
 def _overtime_count_items(start, end, employee, company, staff=None):
 	"""One item per employee at any stage, the same rows the day detail lists."""
-	filters = {"docstatus": 0, "date": ["between", [start, end]]}
+	filters = {"date": ["between", [start, end]]}
 	if company:
 		filters["company"] = company
-	requests = {row.name: row for row in frappe.get_list("Overtime Request", filters=filters, fields=["name", "date", "status"], limit_page_length=0)}
+	requests = {row.name: row for row in frappe.get_list("Overtime Request", filters=filters, fields=["name", "date", "status", "docstatus"], limit_page_length=0)}
 	if not requests:
 		return []
 	# the parents above are already permission-scoped, so reading their rows directly leaks nothing
@@ -351,7 +354,10 @@ def _overtime_count_items(start, end, employee, company, staff=None):
 	return [
 		{
 			"kind": "overtime",
-			"calendar_status": _overtime_calendar_status(row.get("approval_state") or requests[row.parent].get("status")),
+			"calendar_status": _overtime_calendar_status(
+				row.get("approval_state") or requests[row.parent].get("status"),
+				requests[row.parent].get("docstatus"),
+			),
 			"from_date": requests[row.parent].date,
 			"to_date": requests[row.parent].date,
 		}
@@ -412,10 +418,12 @@ def update_overtime_hours(name, hours, modified):
 	doc.reload()
 	if str(doc.modified) != modified:
 		frappe.throw(_("The request has changed. Reload the list before processing."))
+	if cint(doc.get("docstatus")) == 2 or doc.status == "Dibatalkan":
+		frappe.throw(_("Pengajuan lembur yang sudah dibatalkan tidak dapat diubah."), frappe.PermissionError)
 	workflow = _workflow("Overtime Request")
 	pending = [row for row in doc.employees if employee_state(doc, row) not in FINAL_STATES]
 	is_approver = any(_actions(employee_view(doc, row), workflow) for row in pending)
-	is_approved_editor = doc.status == "Disetujui" and can_edit_approved_overtime()
+	is_approved_editor = doc.status == "Disetujui" and cint(doc.get("docstatus")) != 2 and can_edit_approved_overtime()
 	if not is_approver and not is_approved_editor:
 		frappe.throw(_("Hanya approver tahap ini yang dapat mengubah jam lembur."), frappe.PermissionError)
 	before = _hours_label(doc)

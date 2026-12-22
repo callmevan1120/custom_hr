@@ -23,7 +23,8 @@
   "approver_1",
   "approver_2",
   "column_break_approval",
-  "status"
+  "status",
+  "amended_from"
  ],
  "fields": [
   {
@@ -47,6 +48,7 @@
    "read_only": 1
   },
   {
+   "allow_on_submit": 1,
    "default": "Today",
    "fieldname": "date",
    "fieldtype": "Date",
@@ -69,6 +71,7 @@
    "in_standard_filter": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "overtime_type",
    "fieldtype": "Link",
    "in_standard_filter": 1,
@@ -82,18 +85,21 @@
    "label": "Waktu Lembur"
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "start_time",
    "fieldtype": "Time",
    "label": "Mulai",
    "reqd": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "end_time",
    "fieldtype": "Time",
    "label": "Selesai",
    "reqd": 1
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "planned_hours",
    "fieldtype": "Float",
    "label": "Jam Rencana",
@@ -101,6 +107,7 @@
    "read_only": 1
   },
   {
+   "allow_on_submit": 1,
    "description": "Alasan lembur untuk ditinjau atasan",
    "fieldname": "reason",
    "fieldtype": "Small Text",
@@ -113,6 +120,7 @@
    "label": "Karyawan Lembur"
   },
   {
+   "allow_on_submit": 1,
    "fieldname": "employees",
    "fieldtype": "Table",
    "label": "Karyawan",
@@ -158,19 +166,31 @@
    "in_standard_filter": 1,
    "label": "Status",
    "no_copy": 1,
-   "options": "Menunggu Leader\nMenunggu SPV\nMenunggu HRD\nDisetujui\nDitolak",
+   "options": "Menunggu Leader\nMenunggu SPV\nMenunggu HRD\nDisetujui\nDitolak\nDibatalkan",
+   "read_only": 1
+  },
+  {
+   "fieldname": "amended_from",
+   "fieldtype": "Link",
+   "label": "Amended From",
+   "no_copy": 1,
+   "options": "Overtime Request",
+   "print_hide": 1,
    "read_only": 1
   }
  ],
  "index_web_pages_for_search": 1,
+ "is_submittable": 1,
  "links": [],
- "modified": "2026-11-02 12:00:00.000000",
+ "modified": "2026-12-22 11:00:00.000000",
  "modified_by": "Administrator",
  "module": "HRM",
  "name": "Overtime Request",
  "owner": "Administrator",
  "permissions": [
   {
+   "amend": 1,
+   "cancel": 1,
    "create": 1,
    "delete": 1,
    "email": 1,
@@ -180,9 +200,12 @@
    "report": 1,
    "role": "System Manager",
    "share": 1,
+   "submit": 1,
    "write": 1
   },
   {
+   "amend": 1,
+   "cancel": 1,
    "create": 1,
    "delete": 1,
    "email": 1,
@@ -192,6 +215,7 @@
    "report": 1,
    "role": "HR Manager",
    "share": 1,
+   "submit": 1,
    "write": 1
   },
   {

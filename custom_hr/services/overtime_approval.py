@@ -5,12 +5,12 @@ from copy import deepcopy
 import frappe
 from frappe import _
 from frappe.model.workflow import get_transitions, has_approval_access
-from frappe.utils import get_time, now_datetime
+from frappe.utils import cint, get_time, now_datetime
 
 DECISION_TOKEN = object()  # Identity cannot be supplied through a JSON document/flags.
 TIME_EDIT_TOKEN = object()  # set only by the Working Calendar hour correction of the current approver
 SELF_REQUEST_TOKEN = object()  # set only by custom_hr.api.my_overtime, for an employee requesting for themselves
-FINAL_STATES = {"Disetujui", "Ditolak"}
+FINAL_STATES = {"Disetujui", "Ditolak", "Dibatalkan"}
 PENDING_STATES = ("Menunggu Leader", "Menunggu SPV", "Menunggu HRD")
 AUDIT_FIELDS = ("approval_state", "decision_by", "decision_on")
 WAITING_FIELDS = {"Menunggu Leader": "approver_1", "Menunggu SPV": "approver_2"}
@@ -25,6 +25,8 @@ def can_edit_approved_overtime(user=None) -> bool:
 
 
 def employee_state(doc, row):
+	if cint(doc.get("docstatus")) == 2 or doc.get("status") == "Dibatalkan":
+		return "Dibatalkan"
 	return row.get("approval_state") or doc.status
 
 
@@ -49,11 +51,15 @@ def employee_view(doc, row):
 
 
 def aggregate_state(doc):
+	if cint(doc.get("docstatus")) == 2 or doc.get("status") == "Dibatalkan":
+		return "Dibatalkan"
 	states = [employee_state(doc, row) for row in doc.employees]
 	for state in PENDING_STATES:
 		if state in states:
 			return state
-	return "Disetujui" if "Disetujui" in states else "Ditolak"
+	if "Disetujui" in states:
+		return "Disetujui"
+	return "Dibatalkan" if "Dibatalkan" in states and "Ditolak" not in states else "Ditolak"
 
 
 def _comparable(field, value):
@@ -102,6 +108,8 @@ def decide_employee(doc, employee, action, workflow):
 	if len(rows) != 1:
 		frappe.throw(_("Karyawan tidak ditemukan pada pengajuan ini."), frappe.PermissionError)
 	row = rows[0]
+	if cint(doc.get("docstatus")) == 2 or doc.get("status") == "Dibatalkan":
+		frappe.throw(_("Pengajuan lembur ini sudah dibatalkan."))
 	view = employee_view(doc, row)
 	if view.status in FINAL_STATES:
 		frappe.throw(_("Pengajuan karyawan ini sudah selesai diproses."))
@@ -109,7 +117,7 @@ def decide_employee(doc, employee, action, workflow):
 	if not transition:
 		frappe.throw(_("Anda tidak berhak memproses karyawan ini pada tahap saat ini."), frappe.PermissionError)
 	next_state = next(s for s in workflow.states if s.state == transition.next_state)
-	if str(next_state.doc_status or "0") != "0" or next_state.update_field or transition.transition_tasks:
+	if str(next_state.doc_status or "0") not in ("0", "1") or next_state.update_field or transition.transition_tasks:
 		frappe.throw(_("Workflow ini memerlukan penyesuaian sebelum dipakai untuk approval per karyawan."))
 	if transition.next_state not in (*PENDING_STATES, *FINAL_STATES):
 		frappe.throw(_("Tahap approval lembur tidak didukung."))
@@ -122,10 +130,29 @@ def decide_employee(doc, employee, action, workflow):
 	row.decision_by = frappe.session.user
 	row.decision_on = now_datetime()
 	doc.status = aggregate_state(doc)
+	parent_state = next((s for s in workflow.states if s.state == doc.status), None)
+	should_submit = (
+		cint(doc.get("docstatus")) == 0
+		and parent_state is not None
+		and str(parent_state.doc_status or "0") == "1"
+	)
 	doc.flags.employee_decision_token = DECISION_TOKEN
+	prev_ignore_perm = doc.flags.get("ignore_permissions")
 	try:
-		doc.save()  # Normal write permission, validation, versioning and side effects.
+		if should_submit:
+			if transition.next_state != "Disetujui" and not doc.has_permission("submit"):
+				# Another employee on this request was already approved by HR Manager;
+				# this actor is only rejecting the remaining pending employee.
+				doc.check_permission("write")
+				doc.flags.ignore_permissions = True
+			doc.submit()
+		else:
+			doc.save()  # Normal write permission, validation, versioning and side effects.
 	finally:
 		doc.flags.pop("employee_decision_token", None)
+		if prev_ignore_perm is None:
+			doc.flags.pop("ignore_permissions", None)
+		else:
+			doc.flags.ignore_permissions = prev_ignore_perm
 	doc.add_comment("Workflow", _("{0}: {1} → {2}").format(frappe.utils.escape_html(employee), previous, row.approval_state))
 	return {"name": doc.name, "employee": employee, "status": row.approval_state, "request_status": doc.status}

@@ -16,7 +16,7 @@ Hasil dikonversi menjadi draft Additional Salary per karyawan per bulan
 
 import frappe
 from frappe import _
-from frappe.utils import flt, get_first_day, get_last_day, getdate
+from frappe.utils import cint, flt, get_first_day, get_last_day, getdate
 
 from custom_hr.api.roster import HR_ROLES
 
@@ -89,14 +89,18 @@ def approved_overtime_requests(
 	exclude_request: str | None = None,
 ) -> dict:
 	"""{(employee, date): {request, hours, overtime_type}} for approved Overtime Request rows in range."""
-	req_filters = {"status": ["!=", "Ditolak"], "date": ["between", [from_date, to_date]]}
+	req_filters = {
+		"docstatus": ["!=", 2],
+		"status": ["not in", ["Ditolak", "Dibatalkan"]],
+		"date": ["between", [from_date, to_date]],
+	}
 	if exclude_request:
 		req_filters["name"] = ["!=", exclude_request]
 
 	requests = frappe.get_all(
 		"Overtime Request",
 		filters=req_filters,
-		fields=["name", "date", "planned_hours", "status", "overtime_type"],
+		fields=["name", "date", "planned_hours", "status", "docstatus", "overtime_type"],
 		ignore_permissions=True,
 	)
 	planned = {}
@@ -114,6 +118,8 @@ def approved_overtime_requests(
 		ignore_permissions=True,
 	):
 		req = req_map[row.parent]
+		if cint(req.get("docstatus")) == 2 or req.status == "Dibatalkan":
+			continue
 		if (row.get("approval_state") or req.status) != "Disetujui":
 			continue
 		key = (row.employee, getdate(req.date))

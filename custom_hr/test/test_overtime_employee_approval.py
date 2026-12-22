@@ -177,3 +177,178 @@ class TestEmployeeOvertimeApproval(unittest.TestCase):
 			self.assertRaises(frappe.ValidationError),
 		):
 			service.protect_employee_decisions(self.doc)
+
+	def test_decide_employee_submits_when_parent_reaches_approved_docstatus_1(self):
+		self.workflow = frappe._dict(
+			workflow_state_field="status",
+			states=[
+				frappe._dict(state=s, doc_status="1" if s == "Disetujui" else ("2" if s == "Dibatalkan" else "0"), update_field=None)
+				for s in [*service.PENDING_STATES, *service.FINAL_STATES]
+			],
+		)
+		self.doc.employees[0].approval_state = "Disetujui"
+		self.doc.employees[1].approval_state = "Menunggu HRD"
+		with (
+			patch.object(service, "get_transitions", return_value=[self.transition("Disetujui")]),
+			patch.object(service, "has_approval_access", return_value=True),
+			patch.object(self.doc, "submit") as submit,
+			patch.object(self.doc, "save") as save,
+			patch.object(self.doc, "add_comment"),
+		):
+			result = service.decide_employee(self.doc, "EMP-B", "Setujui", self.workflow)
+		self.assertEqual(result["request_status"], "Disetujui")
+		submit.assert_called_once_with()
+		save.assert_not_called()
+
+	def test_cancelled_request_reports_dibatalkan_and_is_excluded_from_payroll_and_duplicate_check(self):
+		self.doc.docstatus = 2
+		self.doc.status = "Dibatalkan"
+		self.doc.employees[0].approval_state = "Disetujui"
+		self.assertEqual(service.employee_state(self.doc, self.doc.employees[0]), "Dibatalkan")
+		self.assertEqual(service.aggregate_state(self.doc), "Dibatalkan")
+		with self.assertRaises(frappe.ValidationError):
+			service.decide_employee(self.doc, "EMP-A", "Setujui", self.workflow)
+
+		# Cancelled request (docstatus=2) must never be paid even if a child row retained Disetujui.
+		settings = frappe._dict(overtime_hourly_divisor=173, overtime_salary_component="Lembur")
+		requests = [frappe._dict(name="OT-CANC", date="2026-10-28", planned_hours=2, status="Dibatalkan", docstatus=2)]
+		rows = [frappe._dict(parent="OT-CANC", employee="EMP-A", approval_state="Disetujui")]
+		attendance = [frappe._dict(employee="EMP-A", attendance_date="2026-10-28", actual_overtime_duration=2)]
+
+		def query(doctype, **kwargs):
+			return {"Overtime Request": requests, "Overtime Request Employee": rows, "Attendance": attendance}[doctype]
+
+		with patch("frappe.get_cached_doc", return_value=settings), patch("frappe.get_all", side_effect=query):
+			result = overtime_pay.collect_month("2026-10-01")
+		self.assertEqual(result["rows"], [])
+
+
+class TestOvertimeRequestSubmittableLifecycleDB(unittest.TestCase):
+	"""End-to-end DB test: submit on approval, edit after submit, cancel safely without touching Attendance."""
+
+	def setUp(self):
+		self._prev_user = frappe.session.user
+		frappe.set_user("Administrator")
+		self.addCleanup(self._cleanup)
+
+	def _cleanup(self):
+		frappe.db.rollback()
+		frappe.set_user(self._prev_user)
+
+	def test_submit_edit_and_cancel_unlinks_attendance_and_deletes_overtime_list_without_cancelling_attendance(self):
+		from frappe.desk.form.linked_with import get_submitted_linked_docs
+		from frappe.model.workflow import apply_workflow
+
+		from custom_hr.api import leave_calendar
+
+		emp = frappe.get_all("Employee", filters={"status": "Active"}, fields=["name", "company"], limit=1)
+		ot_type = frappe.get_all("Overtime Type", filters={"disabled": 0}, pluck="name", limit=1)
+		if not emp or not ot_type:
+			self.skipTest("Requires at least one Active Employee and enabled Overtime Type")
+
+		emp_name, company = emp[0].name, emp[0].company
+		ot_date = "2026-12-28"
+		# Ensure clean date for this employee in this rolled-back transaction.
+		frappe.db.delete("Attendance", {"employee": emp_name, "attendance_date": ot_date})
+		frappe.db.delete("Overtime List", {"employee": emp_name, "date": ot_date})
+
+		# 1. Create a submitted Attendance with actual overtime duration.
+		att = frappe.get_doc(
+			{
+				"doctype": "Attendance",
+				"employee": emp_name,
+				"company": company,
+				"attendance_date": ot_date,
+				"status": "Present",
+				"actual_overtime_duration": 3.0,
+			}
+		)
+		att.insert(ignore_permissions=True)
+		att.submit()
+
+		# 2. Create Draft Overtime Request and approve via Working Calendar (submits docstatus=1).
+		ot = frappe.get_doc(
+			{
+				"doctype": "Overtime Request",
+				"company": company,
+				"date": ot_date,
+				"overtime_type": ot_type[0],
+				"start_time": "17:00:00",
+				"end_time": "19:00:00",
+				"reason": "test submittable cancel",
+				"employees": [{"employee": emp_name}],
+			}
+		)
+		ot.insert(ignore_permissions=True)
+		if ot.status != "Menunggu HRD":
+			ot.db_set("status", "Menunggu HRD")
+		ot.reload()
+		self.assertEqual(ot.docstatus, 0)
+
+		wf = frappe.get_doc("Workflow", "Pengajuan Lembur")
+		res = service.decide_employee(ot, emp_name, "Setujui", wf)
+		self.assertEqual(res["request_status"], "Disetujui")
+		ot.reload()
+		att.reload()
+		self.assertEqual(ot.docstatus, 1)
+		self.assertEqual(ot.status, "Disetujui")
+		self.assertTrue(frappe.db.exists("Overtime List", {"overtime_request": ot.name, "employee": emp_name}))
+		self.assertEqual(att.overtime_request, ot.name)
+		self.assertEqual(float(att.approved_overtime_hours), 2.0)
+		self.assertEqual(float(att.paid_overtime_hours), 2.0)
+
+		# 3. HR Manager can still update hours after submit via Working Calendar.
+		leave_calendar.update_overtime_hours(ot.name, "2.30", str(ot.modified))
+		ot.reload()
+		att.reload()
+		self.assertEqual(float(ot.planned_hours), 2.5)
+		self.assertEqual(float(att.approved_overtime_hours), 2.5)
+		self.assertEqual(
+			float(frappe.db.get_value("Overtime List", {"overtime_request": ot.name, "employee": emp_name}, "planned_hours")),
+			2.5,
+		)
+
+		# 4. Client cancel guard ignores Attendance & Overtime List so no "Cancel All Documents" prompt fires.
+		linked = get_submitted_linked_docs(
+			"Overtime Request", ot.name, ignore_doctypes_on_cancel_all=["Attendance", "Overtime List"]
+		)
+		self.assertEqual(linked["docs"], [])
+
+		# 5. Cancel via Workflow action "Batalkan" -> docstatus=2, Attendance stays Submitted & unlinked, Overtime List gone.
+		apply_workflow(ot, "Batalkan")
+		ot.reload()
+		att.reload()
+		self.assertEqual(ot.docstatus, 2)
+		self.assertEqual(ot.status, "Dibatalkan")
+		self.assertFalse(frappe.db.exists("Overtime List", {"overtime_request": ot.name}))
+		self.assertEqual(att.docstatus, 1)  # Attendance is NOT cancelled or deleted!
+		self.assertIsNone(att.overtime_request)
+		self.assertIsNone(att.overtime_type)
+		self.assertEqual(float(att.approved_overtime_hours), 0.0)
+		self.assertEqual(float(att.paid_overtime_hours), 0.0)
+		self.assertEqual(overtime_pay.paid_overtime(ot_date, ot_date, employee=emp_name), {})
+
+		# 6. Cancelled Overtime Request appears as 'cancelled' in Working Calendar and cannot be edited.
+		cal = leave_calendar.get_leave_calendar(ot_date, ot_date, employee=emp_name, kind="overtime")
+		matching = [i for i in cal["items"] if i["name"] == ot.name]
+		self.assertEqual(len(matching), 1)
+		self.assertEqual(matching[0]["calendar_status"], "cancelled")
+		self.assertFalse(matching[0]["can_edit_hours"])
+		with self.assertRaises(frappe.PermissionError):
+			leave_calendar.update_overtime_hours(ot.name, "2", str(ot.modified))
+
+		# 7. A new Overtime Request for the same employee & date is allowed after cancellation.
+		ot2 = frappe.get_doc(
+			{
+				"doctype": "Overtime Request",
+				"company": company,
+				"date": ot_date,
+				"overtime_type": ot_type[0],
+				"start_time": "17:00:00",
+				"end_time": "18:00:00",
+				"reason": "re-request after cancel",
+				"employees": [{"employee": emp_name}],
+			}
+		)
+		ot2.insert(ignore_permissions=True)
+		self.assertTrue(ot2.name)
