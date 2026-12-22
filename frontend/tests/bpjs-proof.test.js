@@ -5,6 +5,7 @@ import {
 	canSubmitProof,
 	formatPeriodLabel,
 	formatRupiah,
+	isAllowedProofFile,
 	isBpjsMenuVisible,
 	proofStatusStyle,
 } from "../src/utils/bpjsProof.js"
@@ -55,4 +56,14 @@ test("isBpjsMenuVisible respects server bpjs_proof_open flag, outlet crew rule, 
 	assert.equal(isBpjsMenuVisible({ outlet: "Outlet A" }, new Date(2026, 11, 26)), true)
 	assert.equal(isBpjsMenuVisible({ outlet: "Outlet A" }, new Date(2026, 11, 30)), true)
 	assert.equal(isBpjsMenuVisible({ outlet: "Outlet A" }, new Date(2026, 11, 31)), false)
+})
+
+test("isAllowedProofFile accepts mobile image/jpg, empty MIME with image extension, and rejects non-images", () => {
+	assert.equal(isAllowedProofFile({ type: "image/jpeg", name: "struk.jpg" }), true)
+	assert.equal(isAllowedProofFile({ type: "image/jpg", name: "struk.jpg" }), true)
+	assert.equal(isAllowedProofFile({ type: "image/heic", name: "IMG_001.HEIC" }), true)
+	assert.equal(isAllowedProofFile({ type: "", name: "WhatsApp_Image.jpeg" }), true)
+	assert.equal(isAllowedProofFile({ type: "", name: "" }), true)
+	assert.equal(isAllowedProofFile({ type: "application/pdf", name: "struk.pdf" }), false)
+	assert.equal(isAllowedProofFile({ type: "", name: "dokumen.pdf" }), false)
 })

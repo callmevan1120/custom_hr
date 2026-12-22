@@ -12,8 +12,7 @@ import re
 import frappe
 from frappe import _
 from frappe.utils import cint, getdate, now_datetime, nowdate
-from hrms.api import get_current_employee
-
+from custom_hr.services.employee_outlet import get_current_employee
 from custom_hr.services.bpjs_proof_ocr import (
 	combine_verdict,
 	evaluate_receipt,

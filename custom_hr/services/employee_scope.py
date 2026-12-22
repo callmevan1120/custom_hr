@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import frappe
 from frappe import _
-from hrms.api import get_current_employee
+from custom_hr.services.employee_outlet import get_current_employee
 
 SCOPE_ALL = "Semua"
 SCOPE_OUTLET = "Khusus Outlet"

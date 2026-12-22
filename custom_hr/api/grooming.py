@@ -8,10 +8,9 @@ from datetime import timedelta
 import frappe
 from frappe import _
 from frappe.utils import cint, get_datetime, getdate, now_datetime, nowdate
-from hrms.api import get_current_employee
-
 from custom_hr.api import require_page_access
 from custom_hr.api.face import _save_photo_data_url
+from custom_hr.services.employee_outlet import get_current_employee
 from custom_hr.services.grooming import GROOMING_STEPS, STEP_TITLES, check_image
 from custom_hr.services.grooming_classifier import (
 	classify_grooming_photos,

@@ -80,3 +80,9 @@ test("grooming capture and screen do not run live detection in the browser", () 
 	assert.doesNotMatch(screen, /photoCheck|PhotoBoxes/)
 	assert.doesNotMatch(capture, /photoCheck|liveLoop/)
 })
+
+test("grooming preserves captured photos on transient submit error and offers load retry", () => {
+	const screen = read("../src/views/grooming/Grooming.vue")
+	assert.match(screen, /sudah dikirim\|already sent\|duplicate/i)
+	assert.match(screen, /@click="load"/)
+})

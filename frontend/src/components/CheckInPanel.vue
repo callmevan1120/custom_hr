@@ -20,10 +20,15 @@
 					<option v-for="choice in choices" :key="choice.shift" :value="choice.shift">{{ shiftChoiceLabel(choice) }}</option>
 				</select>
 			</div>
-			<p v-if="submission.pending?.uncertain && !submission.busy" class="mt-3 text-sm text-orange-700" role="status">
-				{{ __("The previous request is not confirmed. Check its status or retry the same action; do not start a new session.") }}
-				<span v-if="submission.pending.work_date" class="block">{{ __("Original attempt work date") }}: {{ submission.pending.work_date }}</span>
-			</p>
+			<div v-if="submission.pending?.uncertain && !submission.busy" class="mt-3 text-sm text-orange-700" role="status">
+				<p>
+					{{ __("The previous request is not confirmed. Check its status or retry the same action; do not start a new session.") }}
+					<span v-if="submission.pending.work_date" class="block">{{ __("Original attempt work date") }}: {{ submission.pending.work_date }}</span>
+				</p>
+				<button type="button" class="mt-1 underline text-xs font-medium text-orange-800" :disabled="syncing" @click="discardUncertain">
+					{{ __("Cancel pending attempt") }}
+				</button>
+			</div>
 			<p v-if="contextWarning" class="mt-3 text-sm text-orange-700" role="status">{{ contextWarning }}</p>
 			<p v-if="submitError" class="mt-2 text-sm text-red-600" role="alert">{{ submitError }}</p>
 			<Button class="mt-4 mb-1 py-5 text-base" :theme="action === 'OUT' ? 'red' : 'green'" variant="solid" :loading="opening || submission.busy" :disabled="!canOpen" @click="openCheckin">
@@ -123,10 +128,17 @@ const checkins = createListResource({
 const lastLog = computed(() => checkins.data?.[0] || null)
 const displayShift = computed(() => context.value?.candidate_shift || (context.value?.next_action === "DONE" ? submission.lastResult?.shift || lastLog.value?.shift : null))
 const action = computed(() => submission.pending?.log_type || context.value?.next_action)
-const chosenShift = ref("")
+const chosenShift = ref(submission.pending?.shift || "")
 const choices = computed(() => shiftChoices(context.value, action.value))
 const choiceMade = computed(() => !choices.value.length || !!chosenShift.value)
-watch(choices, (list) => { if (!list.some((choice) => choice.shift === chosenShift.value)) chosenShift.value = "" })
+watch(choices, (list) => {
+	if (list.some((choice) => choice.shift === chosenShift.value)) return
+	if (submission.pending?.shift && list.some((choice) => choice.shift === submission.pending.shift)) {
+		chosenShift.value = submission.pending.shift
+		return
+	}
+	chosenShift.value = ""
+})
 const actionLabel = computed(() => submission.pending?.uncertain && !submission.busy ? __("Retry {0}", [submission.pending.log_type]) : action.value === "OUT" ? __("Check Out") : action.value === "DONE" ? __("Attendance Completed") : __("Check In"))
 const useFace = computed(() => submission.pending?.channel === "face" || settings.data?.enable_face_checkin || settings.data?.require_face_checkin)
 const gpsAvailable = computed(() => hasCoordinates(latitude.value, longitude.value))
@@ -173,6 +185,7 @@ async function syncState(trigger = "auto") {
 		if (disposed || !sameEmployee.value) return false
 		if (!validContext(data, employeeName)) throw new Error(__("Invalid check-in context. Refresh the page."))
 		context.value = data
+		submission.discardIfStale(data)
 		contextError.value = ""
 		stage = "checkins_reload"
 		await checkins.reload()
@@ -221,7 +234,7 @@ async function openCheckin() {
 		if (!(await syncState("open_checkin")) && !submission.pending?.uncertain) return
 		if (!sameEmployee.value || disposed || (wasUncertain && !submission.pending)) return
 		if (!submission.pending?.uncertain && !context.value?.allowed) return
-		submission.begin(context.value?.next_action, useFace.value ? "face" : "standard", { checkin: context.value?.paired_checkin, workDate: context.value?.shift_work_date })
+		submission.begin(context.value?.next_action, useFace.value ? "face" : "standard", { checkin: context.value?.paired_checkin, workDate: context.value?.shift_work_date, shift: chosenShift.value || null })
 		submitError.value = ""
 		verifyError.value = ""
 		retakeFace()
@@ -349,17 +362,29 @@ async function handleEnrolled({ faces, photo }) {
 	finally { enrollFace.reset() }
 }
 
+async function discardUncertain() {
+	if (submission.busy || syncing.value || !submission.pending?.uncertain) return
+	const ok = await syncState("discard_uncertain")
+	if (ok && submission.pending?.uncertain && !submission.busy) {
+		submission.clear()
+		submitError.value = ""
+		verifyError.value = ""
+		await syncState("after_discard")
+	}
+}
+
 async function submitAttempt() {
 	if (!canSubmit.value || submission.busy || !modalOpen.value || confirming) return
 	confirming = true
 	verifyError.value = ""
 	let rejectedLocation = false
+	let rejectedFace = false
 	try {
 		await requireAndroidAttendanceDevice()
 		// Native checks are asynchronous: the modal/account may have changed.
 		if (disposed || !sameEmployee.value || !modalOpen.value || !canSubmit.value) return
 		const payload = { latitude: latitude.value, longitude: longitude.value }
-		if (choices.value.length) payload.shift = chosenShift.value
+		if (choices.value.length || submission.pending?.shift) payload.shift = chosenShift.value || submission.pending?.shift
 		if (useFace.value) {
 			payload.face = capturedFace.value
 			payload.photo = capturedPhoto.value
@@ -367,15 +392,37 @@ async function submitAttempt() {
 		const result = await submission.submit((params) => (useFace.value ? faceCheckin : standardCheckin).submit(params), payload)
 		if (!disposed && result) saved(result)
 	} catch (error) {
+		const errText = message(error)
 		rejectedLocation = error?.exc_type === "CheckinRadiusExceededError"
+		rejectedFace = useFace.value && (
+			error?.exc_type === "FaceVerificationError"
+			|| /face verification failed|verifikasi wajah gagal/i.test(errText)
+		)
 		if (rejectedLocation) {
 			// Keep the native server message verbatim inside the location section.
 			locationValid.value = false
-			locationStatus.value = message(error)
+			locationStatus.value = errText
 			submitError.value = ""
+		} else if (rejectedFace) {
+			// Keep the modal open so the employee can tap Retake Face without redoing GPS.
+			capturedFace.value = null
+			verifyError.value = errText
+			submitError.value = ""
+			logClientEvent({
+				action: "client.checkin_submit_failed",
+				category: "Face",
+				level: "Warning",
+				summary: errText,
+				error_type: error?.exc_type || error?.name || "FaceVerificationError",
+				error_message: errText,
+				reference_doctype: "Employee Checkin",
+				reference_name: submission.pending?.expected_checkin || "",
+				request_id: submission.pending?.request_id || "",
+				metadata: { log_type: submission.pending?.log_type || "", use_face: true },
+			})
 		} else {
-			verifyError.value = message(error)
-			submitError.value = message(error)
+			verifyError.value = errText
+			submitError.value = errText
 			logClientEvent({
 				action: "client.checkin_submit_failed",
 				category: useFace.value ? "Face" : "Attendance",
@@ -395,10 +442,10 @@ async function submitAttempt() {
 		faceCheckin.reset()
 		standardCheckin.reset()
 		if (!disposed) await syncState("after_submit")
-		if (rejectedLocation && !disposed && sameEmployee.value && modalOpen.value && !submission.pending && context.value?.allowed) {
+		if ((rejectedLocation || rejectedFace) && !disposed && sameEmployee.value && modalOpen.value && !submission.pending && context.value?.allowed) {
 			// A definitive rejection cleared the UUID. Prepare an unsent retry;
-			// another GPS check and explicit confirmation are still required.
-			submission.begin(context.value.next_action, useFace.value ? "face" : "standard", { checkin: context.value.paired_checkin, workDate: context.value.shift_work_date })
+			// another GPS check or face retake is still required.
+			submission.begin(context.value.next_action, useFace.value ? "face" : "standard", { checkin: context.value.paired_checkin, workDate: context.value.shift_work_date, shift: chosenShift.value || null })
 		}
 	}
 }

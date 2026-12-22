@@ -411,3 +411,47 @@ test("early check-out lock keeps Check Out disabled without showing the opening 
 		assert.equal(ui.nodes("modal").length, 0)
 	} finally { ui.unmount() }
 })
+
+test("face verification failure keeps modal open so employee can retake face without redoing GPS", async () => {
+	let attempts = 0
+	const ui = mount({
+		settings: { require_face_checkin: 1, allow_geolocation_tracking: 1 },
+		post: async () => {
+			attempts++
+			if (attempts === 1) {
+				throw Object.assign(new Error("Face failed"), {
+					response: { status: 417 },
+					exc_type: "FaceVerificationError",
+					messages: ["Face verification failed (match score 0.72, allowed 0.5). Please try again."],
+				})
+			}
+			return saved()
+		},
+	})
+	try {
+		await flush(); await ui.click("Check In"); await flush()
+		assert.equal(ui.gpsCalls, 1)
+		ui.nodes("face")[0].props.onClick(); await flush()
+		assert.equal(attempts, 1)
+		// Modal remains open with error text and Retake Face button; GPS is not re-requested.
+		assert.equal(ui.nodes("modal").length, 1)
+		assert.match(ui.text(ui.nodes("modal")[0]), /Face verification failed/)
+		await ui.click("Retake Face"); await flush()
+		ui.nodes("face")[0].props.onClick(); await flush()
+		assert.equal(attempts, 2)
+		assert.equal(ui.gpsCalls, 1)
+		assert.equal(ui.nodes("modal").length, 0)
+	} finally { ui.unmount() }
+})
+
+test("manual cancel pending attempt checks server recovery first and unlocks stuck retry", async () => {
+	const ui = mount({ post: async () => { throw new TypeError("lost response") } })
+	try {
+		await flush(); await ui.click("Check In"); await flush(); await ui.click("Close"); await flush()
+		assert.match(ui.text(), /Retry IN/)
+		assert.match(ui.text(), /Cancel pending attempt/)
+		await ui.click("Cancel pending attempt"); await flush()
+		assert.doesNotMatch(ui.text(), /previous request is not confirmed/)
+		assert.match(ui.text(), /Check In/)
+	} finally { ui.unmount() }
+})

@@ -46,5 +46,15 @@ class TestCurrentEmployeeInfo(unittest.TestCase):
 		with patch("hrms.api.get_current_employee_info", return_value={}):
 			self.assertEqual(employee_outlet.get_current_employee_info(), {})
 
+	def test_get_current_employee_raises_permission_error_instead_of_attribute_error_when_unlinked(self):
+		from custom_hr.services import employee_outlet
+
+		for missing in (None, {}):
+			with patch("hrms.api.get_current_employee_info", return_value=missing):
+				with self.assertRaises(frappe.PermissionError):
+					employee_outlet.get_current_employee()
+		with patch("hrms.api.get_current_employee_info", return_value={"name": "EMP-1"}):
+			self.assertEqual(employee_outlet.get_current_employee(), "EMP-1")
+
 	def test_the_hrms_method_is_overridden(self):
 		self.assertEqual(frappe.get_hooks("override_whitelisted_methods")["hrms.api.get_current_employee_info"][-1], "custom_hr.services.employee_outlet.get_current_employee_info")

@@ -7,8 +7,9 @@ import frappe
 from frappe import _
 from frappe.utils import cint, get_datetime, getdate, now_datetime
 
-from hrms.api import get_current_employee
 from hrms.hr.doctype.shift_assignment.shift_assignment import get_employee_shift
+
+from custom_hr.services.employee_outlet import get_current_employee
 
 from custom_hr.hrm.doctype.outlet import outlet as outlet_configuration
 from custom_hr.services.checkout_window import checkout_closed_message, checkout_opens_at

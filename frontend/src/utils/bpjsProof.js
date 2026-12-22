@@ -55,6 +55,25 @@ export function proofStatusStyle(reviewStatus, autoApproved = false) {
 	}
 }
 
+const ALLOWED_IMAGE_TYPES = new Set([
+	"image/jpeg",
+	"image/jpg",
+	"image/png",
+	"image/webp",
+	"image/heic",
+	"image/heif",
+])
+const ALLOWED_IMAGE_EXT = /\.(jpe?g|png|webp|heic|heif)$/i
+
+export function isAllowedProofFile(file) {
+	if (!file) return false
+	const type = String(file.type || "").toLowerCase().trim()
+	if (type) return ALLOWED_IMAGE_TYPES.has(type)
+	// Some mobile gallery pickers leave file.type empty; allow image extensions or canvas conversion check.
+	const name = String(file.name || "").trim()
+	return !name || ALLOWED_IMAGE_EXT.test(name)
+}
+
 export function canSubmitProof(kesehatanPhoto, ktPhoto, sending = false) {
 	return Boolean(kesehatanPhoto && ktPhoto && !sending)
 }

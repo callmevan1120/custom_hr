@@ -165,7 +165,7 @@
 								<input
 									ref="kesInput"
 									type="file"
-									accept="image/jpeg,image/png,image/webp"
+									accept="image/*"
 									class="sr-only"
 									@change="onPickFile('kesehatan', $event)"
 								/>
@@ -202,7 +202,7 @@
 								<input
 									ref="ktInput"
 									type="file"
-									accept="image/jpeg,image/png,image/webp"
+									accept="image/*"
 									class="sr-only"
 									@change="onPickFile('kt', $event)"
 								/>
@@ -315,6 +315,7 @@ import { fitWithin } from "@/utils/grooming"
 import {
 	canSubmitProof,
 	formatPeriodLabel,
+	isAllowedProofFile,
 	proofStatusStyle,
 } from "@/utils/bpjsProof"
 
@@ -399,13 +400,17 @@ async function onPickFile(kind, event) {
 	const file = event?.target?.files?.[0]
 	if (event?.target) event.target.value = ""
 	if (!file) return
-	if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+	if (!isAllowedProofFile(file)) {
 		error.value = __("Format gambar harus JPG, PNG, atau WebP.")
 		return
 	}
 	error.value = ""
 	try {
 		const dataUrl = await fileToCompressedDataUrl(file)
+		if (!/^data:image\/(jpeg|jpg|png|webp);base64,/i.test(dataUrl)) {
+			error.value = __("Format gambar tidak dapat dibaca browser ini. Simpan atau screenshot sebagai JPG/PNG lalu coba lagi.")
+			return
+		}
 		if (kind === "kesehatan") kesehatanPhoto.value = dataUrl
 		else ktPhoto.value = dataUrl
 	} catch (err) {

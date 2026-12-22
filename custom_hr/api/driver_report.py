@@ -7,10 +7,9 @@ from the payload.
 import frappe
 from frappe import _
 from frappe.utils import cint, flt, get_time, getdate, now_datetime, nowdate
-from hrms.api import get_current_employee
-
 from custom_hr.api import require_page_access
 from custom_hr.api.face import _save_photo_data_url
+from custom_hr.services.employee_outlet import get_current_employee
 from custom_hr.services.grooming import check_image
 
 DOCTYPE = "Laporan Posisi Driver"

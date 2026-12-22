@@ -217,4 +217,5 @@ export const indonesianMessages = {
 	"Friday": "Jumat",
 	"Saturday": "Sabtu",
 	"Sunday": "Minggu",
+	"Cancel pending attempt": "Batalkan percobaan tertunda",
 }

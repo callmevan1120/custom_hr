@@ -149,6 +149,7 @@ override_whitelisted_methods = {
 	"frappe.desk.query_report.run": "custom_hr.services.payroll_access.scoped_query_report_run",
 	"hrms.hr.doctype.leave_application.leave_application.get_leave_approver": "custom_hr.services.leave_approver.get_leave_approver",
 	"hrms.api.get_leave_approval_details": "custom_hr.services.leave_approver.get_leave_approval_details",
+	"hrms.api.get_expense_approval_details": "custom_hr.services.leave_approver.get_expense_approval_details",
 	"hrms.api.get_current_employee_info": "custom_hr.services.employee_outlet.get_current_employee_info",
 	"hrms.payroll.doctype.payroll_entry.payroll_entry.employee_query": "custom_hr.overrides.payroll.payroll_entry_employee_query",
 }
