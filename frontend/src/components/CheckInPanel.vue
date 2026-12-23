@@ -43,8 +43,9 @@
 			<h3 class="font-bold text-xl">{{ actionLabel }}</h3>
 			<template v-if="settings.data?.allow_geolocation_tracking">
 				<p class="text-sm text-center" :class="locationValid ? 'text-green-700' : 'text-orange-700'" role="status" aria-live="polite">{{ locationStatus }}</p>
+				<p v-if="weakGpsHint" class="text-xs text-gray-500 text-center">{{ weakGpsHint }}</p>
 				<iframe v-if="gpsAvailable" class="w-full rounded border" height="170" :src="mapUrl" :title="__('Current location')" />
-				<Button :disabled="locationChecking || submission.busy" variant="ghost" @click="fetchLocation">{{ __("Retry location") }}</Button>
+				<Button :disabled="locationChecking || submission.busy" variant="ghost" @click="() => fetchLocation()">{{ __("Retry location") }}</Button>
 			</template>
 			<p v-if="verifyError" class="text-sm text-red-600 text-center" role="alert">{{ verifyError }}</p>
 			<template v-if="useFace">
@@ -80,6 +81,7 @@ import { shiftLabel } from "@/data/shiftTimes"
 import { CheckinSubmission, formatSiteDateTime, hasCoordinates, shiftChoiceLabel, shiftChoices, validContext } from "@/utils/checkin"
 import { requireAndroidAttendanceDevice } from "@/utils/androidDevice"
 import { addBreadcrumb, logClientEvent } from "@/utils/activityLogger"
+import { AUTO_RETRY_ACCURACY_M, isSupportedGeolocation, startAccurateLocation, warmUpLocation, WEAK_GPS_ACCURACY_M } from "@/utils/gpsCheck"
 
 const employee = inject("$employee")
 const socket = inject("$socket")
@@ -95,6 +97,7 @@ const opening = ref(false)
 const modalOpen = ref(false)
 const latitude = ref(null)
 const longitude = ref(null)
+const locationAccuracy = ref(null)
 const locationStatus = ref("")
 const locationValid = ref(false)
 const locationChecking = ref(false)
@@ -107,6 +110,9 @@ const submitError = ref("")
 const online = ref(navigator.onLine !== false)
 let disposed = false
 let locationGeneration = 0
+let activeLocation = null
+let activeWarmUp = null
+let lastWarmUpAt = 0
 let refreshTimer
 let confirming = false
 // One automatic submit per verified attempt: a failure must wait for "Try Again", a new GPS
@@ -142,6 +148,11 @@ watch(choices, (list) => {
 const actionLabel = computed(() => submission.pending?.uncertain && !submission.busy ? __("Retry {0}", [submission.pending.log_type]) : action.value === "OUT" ? __("Check Out") : action.value === "DONE" ? __("Attendance Completed") : __("Check In"))
 const useFace = computed(() => submission.pending?.channel === "face" || settings.data?.enable_face_checkin || settings.data?.require_face_checkin)
 const gpsAvailable = computed(() => hasCoordinates(latitude.value, longitude.value))
+const weakGpsHint = computed(() => (
+	!locationValid.value && !locationChecking.value && locationAccuracy.value && locationAccuracy.value > WEAK_GPS_ACCURACY_M
+		? __("GPS signal is weak (±{0} m). Move near a door/window or enable Google Location Accuracy, then tap Retry location.", [locationAccuracy.value])
+		: ""
+))
 const mapUrl = computed(() => `https://maps.google.com/maps?q=${latitude.value},${longitude.value}&hl=en&z=15&output=embed`)
 const sameEmployee = computed(() => employee.data?.name === employeeName)
 const canOpen = computed(() => sameEmployee.value && online.value && !syncing.value && !opening.value && !submission.busy && choiceMade.value && (submission.pending?.uncertain || (context.value?.allowed && ["IN", "OUT"].includes(context.value.next_action))))
@@ -189,6 +200,7 @@ async function syncState(trigger = "auto") {
 		contextError.value = ""
 		stage = "checkins_reload"
 		await checkins.reload()
+		if (trigger === "mount" || trigger === "visible") maybeWarmUpLocation()
 		return true
 	} catch (error) {
 		if (!disposed) {
@@ -267,14 +279,41 @@ async function openCheckin() {
 	finally { opening.value = false }
 }
 
-function fetchLocation() {
+function cancelWarmUp() {
+	if (!activeWarmUp) return
+	const handle = activeWarmUp
+	activeWarmUp = null
+	handle.cancel()
+}
+
+function maybeWarmUpLocation() {
+	if (disposed || modalOpen.value || !sameEmployee.value || !settings.data?.allow_geolocation_tracking) return
+	if (document.visibilityState !== "visible") return
+	const nowMs = Date.now()
+	if (nowMs - lastWarmUpAt < 60000) return
+	lastWarmUpAt = nowMs
+	cancelWarmUp()
+	activeWarmUp = warmUpLocation({ nav: navigator, host: window })
+}
+
+function cancelActiveLocation() {
+	cancelWarmUp()
+	if (!activeLocation) return
+	const handle = activeLocation
+	activeLocation = null
+	handle.cancel()
+}
+
+async function fetchLocation(retryCount = 0) {
 	if (submission.busy || !modalOpen.value || !sameEmployee.value) return
+	cancelActiveLocation()
 	attempted = false
 	const generation = ++locationGeneration
 	latitude.value = longitude.value = null
+	locationAccuracy.value = null
 	locationValid.value = false
 	locationChecking.value = false
-	if (!navigator.geolocation) {
+	if (!isSupportedGeolocation(navigator, window)) {
 		locationStatus.value = __("Geolocation is not supported by your current browser")
 		logClientEvent({
 			action: "client.gps_unsupported",
@@ -287,38 +326,23 @@ function fetchLocation() {
 		})
 		return
 	}
-	locationStatus.value = __("Locating...")
-	navigator.geolocation.getCurrentPosition(async (position) => {
-		if (disposed || !sameEmployee.value || !modalOpen.value || generation !== locationGeneration) return
-		latitude.value = position.coords.latitude
-		longitude.value = position.coords.longitude
-		locationStatus.value = __("Checking location...")
-		locationChecking.value = true
-		try {
-			const result = await locationCheck.submit({ latitude: latitude.value, longitude: longitude.value, log_type: submission.pending?.log_type, expected_checkin: submission.pending?.expected_checkin })
+	if (retryCount === 0) locationStatus.value = __("Locating...")
+	const handle = startAccurateLocation({
+		nav: navigator,
+		host: window,
+		onProgress(best) {
 			if (disposed || !sameEmployee.value || !modalOpen.value || generation !== locationGeneration) return
-			locationValid.value = result?.valid === true
-			locationStatus.value = locationValid.value ? __("Location verified") : __("Unable to verify location. Please retry.")
-		} catch (error) {
-			if (!disposed && sameEmployee.value && modalOpen.value && generation === locationGeneration) {
-				locationStatus.value = message(error)
-				logClientEvent({
-					action: "client.location_verify_failed",
-					category: "Location",
-					level: "Warning",
-					summary: locationStatus.value,
-					error_type: error?.exc_type || error?.name || "LocationVerifyError",
-					error_message: locationStatus.value,
-					reference_doctype: "Employee",
-					reference_name: employeeName,
-					request_id: submission.pending?.request_id || "",
-					metadata: { latitude: latitude.value, longitude: longitude.value },
-				})
+			if (best.accuracy !== null) {
+				locationStatus.value = __("Refining GPS (±{0} m)...", [Math.round(best.accuracy)])
 			}
-		} finally {
-			if (generation === locationGeneration) locationChecking.value = false
-		}
-	}, (geoErr) => {
+		},
+	})
+	activeLocation = handle
+	let fix
+	try {
+		fix = await handle.promise
+	} catch (geoErr) {
+		if (activeLocation === handle) activeLocation = null
 		if (!disposed && modalOpen.value && generation === locationGeneration) {
 			locationStatus.value = __("Unable to retrieve your location. Enable location permission and retry.")
 			logClientEvent({
@@ -334,7 +358,60 @@ function fetchLocation() {
 				metadata: { code: geoErr?.code ?? null },
 			})
 		}
-	}, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 })
+		return
+	}
+	if (activeLocation === handle) activeLocation = null
+	if (!fix || disposed || !sameEmployee.value || !modalOpen.value || generation !== locationGeneration) return
+
+	latitude.value = fix.coords.latitude
+	longitude.value = fix.coords.longitude
+	const accuracyMeters = fix.accuracy !== null ? Math.round(fix.accuracy) : null
+	locationAccuracy.value = accuracyMeters
+	locationStatus.value = accuracyMeters !== null
+		? __("Checking location (±{0} m)...", [accuracyMeters])
+		: __("Checking location...")
+	locationChecking.value = true
+	let autoRetrying = false
+	try {
+		const result = await locationCheck.submit({ latitude: latitude.value, longitude: longitude.value, log_type: submission.pending?.log_type, expected_checkin: submission.pending?.expected_checkin })
+		if (disposed || !sameEmployee.value || !modalOpen.value || generation !== locationGeneration) return
+		locationValid.value = result?.valid === true
+		locationStatus.value = locationValid.value
+			? (accuracyMeters !== null ? __("Location verified (±{0} m)", [accuracyMeters]) : __("Location verified"))
+			: __("Unable to verify location. Please retry.")
+	} catch (error) {
+		if (!disposed && sameEmployee.value && modalOpen.value && generation === locationGeneration) {
+			if (error?.exc_type === "CheckinRadiusExceededError" && accuracyMeters !== null && accuracyMeters > AUTO_RETRY_ACCURACY_M && retryCount < 1) {
+				autoRetrying = true
+				locationChecking.value = false
+				locationStatus.value = __("GPS signal is weak (±{0} m), retrying automatically...", [accuracyMeters])
+				fetchLocation(retryCount + 1)
+				return
+			}
+			locationStatus.value = message(error)
+			logClientEvent({
+				action: "client.location_verify_failed",
+				category: "Location",
+				level: "Warning",
+				summary: locationStatus.value,
+				error_type: error?.exc_type || error?.name || "LocationVerifyError",
+				error_message: locationStatus.value,
+				reference_doctype: "Employee",
+				reference_name: employeeName,
+				request_id: submission.pending?.request_id || "",
+				metadata: {
+					latitude: latitude.value,
+					longitude: longitude.value,
+					accuracy: accuracyMeters,
+					samples: fix.samples,
+					source: fix.source,
+					retry_count: retryCount,
+				},
+			})
+		}
+	} finally {
+		if (!autoRetrying && generation === locationGeneration) locationChecking.value = false
+	}
 }
 
 function retakeFace() {
@@ -452,11 +529,13 @@ async function submitAttempt() {
 
 function closeModal() {
 	if (submission.busy) return
+	cancelActiveLocation()
 	attempted = false
 	modalOpen.value = false
 	locationGeneration++
 	locationValid.value = false
 	locationChecking.value = false
+	locationAccuracy.value = null
 	latitude.value = longitude.value = null
 	retakeFace()
 	faceCheckin.reset()
@@ -485,6 +564,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
 	disposed = true
+	cancelActiveLocation()
 	locationGeneration++
 	socket?.emit("doctype_unsubscribe", "Employee Checkin")
 	socket?.off("list_update", onListUpdate)

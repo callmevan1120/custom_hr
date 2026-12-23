@@ -63,13 +63,14 @@
 </template>
 
 <script setup>
-import { computed, inject, onMounted, ref } from "vue"
+import { computed, inject, onBeforeUnmount, onMounted, ref } from "vue"
 import { useRouter } from "vue-router"
 import { IonContent, IonPage } from "@ionic/vue"
 import { Button, FeatherIcon, createResource, toast } from "frappe-ui"
 
 import GroomingCapture from "@/components/GroomingCapture.vue"
 import { hasCoordinates } from "@/utils/checkin"
+import { isSupportedGeolocation, startAccurateLocation } from "@/utils/gpsCheck"
 
 const __ = inject("$translate")
 const dayjs = inject("$dayjs")
@@ -95,26 +96,49 @@ function message(err) {
 	return err?.messages?.filter(Boolean).join("\n") || err?.message || __("Unable to send. Try again.")
 }
 
-function locate() {
+let activeLocation = null
+let locateGeneration = 0
+
+async function locate() {
+	if (activeLocation) {
+		activeLocation.cancel()
+		activeLocation = null
+	}
+	const generation = ++locateGeneration
 	position.value = null
-	if (!navigator.geolocation) {
+	if (!isSupportedGeolocation(navigator, window)) {
 		locationStatus.value = __("Geolocation is not supported by your current browser")
 		return
 	}
 	locating.value = true
 	locationStatus.value = __("Locating...")
-	navigator.geolocation.getCurrentPosition(
-		({ coords }) => {
-			position.value = { latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy }
-			locationStatus.value = __("Location found (±{0} m)", [Math.round(coords.accuracy)])
-			locating.value = false
+	const handle = startAccurateLocation({
+		nav: navigator,
+		host: window,
+		timeoutMs: 20000,
+		onProgress(best) {
+			if (generation !== locateGeneration) return
+			if (best.accuracy !== null) {
+				locationStatus.value = __("Refining GPS (±{0} m)...", [Math.round(best.accuracy)])
+			}
 		},
-		() => {
+	})
+	activeLocation = handle
+	try {
+		const fix = await handle.promise
+		if (activeLocation === handle) activeLocation = null
+		if (!fix || generation !== locateGeneration) return
+		const acc = fix.accuracy !== null ? Math.round(fix.accuracy) : null
+		position.value = { latitude: fix.coords.latitude, longitude: fix.coords.longitude, accuracy: fix.coords.accuracy }
+		locationStatus.value = acc !== null ? __("Location found (±{0} m)", [acc]) : __("Location verified")
+	} catch {
+		if (activeLocation === handle) activeLocation = null
+		if (generation === locateGeneration) {
 			locationStatus.value = __("Unable to retrieve your location. Enable location permission and retry.")
-			locating.value = false
-		},
-		{ enableHighAccuracy: true, timeout: 20000, maximumAge: 0 },
-	)
+		}
+	} finally {
+		if (generation === locateGeneration) locating.value = false
+	}
 }
 
 async function load() {
@@ -147,4 +171,11 @@ async function send() {
 }
 
 onMounted(load)
+onBeforeUnmount(() => {
+	locateGeneration++
+	if (activeLocation) {
+		activeLocation.cancel()
+		activeLocation = null
+	}
+})
 </script>
