@@ -48,6 +48,29 @@ class TestBpjsOcrMatchingLogic(unittest.TestCase):
 		self.assertIn(36800, amounts)
 		self.assertNotIn(2026, amounts)
 
+	def test_extract_rupiah_amounts_ignores_npwp_and_leading_zero_numbers(self):
+		lines = [
+			"Pay",
+			"Rp 18.000",
+			"Jumlah Pembayaran",
+			"Rp18.000",
+			"Jakarta Selatan 12950",
+			"NPWP:74.557.562.1-031.000",
+			"31.234.567.8-415.000",
+			"Kode Cabang: 035.000",
+		]
+		self.assertEqual(ocr.extract_rupiah_amounts(lines), [18000])
+
+		res = ocr.evaluate_receipt(
+			b"fake",
+			"Arni Ariyanti",
+			35000,
+			"BPJS Kesehatan",
+			ocr_fn=lambda _: lines,
+		)
+		self.assertFalse(res["amount_matched"])
+		self.assertEqual(res["detected_amount"], 18000)
+
 	def test_fuzzy_name_matching_supports_truncated_bank_names_and_rejects_wrong_person(self):
 		matched, score, line = ocr.match_employee_name(
 			"MUHAMMAD HENDRAWAN SANTOSO",
@@ -323,6 +346,29 @@ class TestBpjsProofLiveOcrAndEndToEndDB(unittest.TestCase):
 			with self.assertRaises(frappe.PermissionError):
 				bpjs_proof.submit_bpjs_proof("data:image/png;base64,abc", "data:image/png;base64,def")
 
+	def test_recheck_refreshes_employee_name_from_master(self):
+		kes_url = _render_receipt_data_url(["BPJS KESEHATAN", "Nama: ARNI ARIYANTI", "Tagihan: Rp 35.000"])
+		kt_url = _render_receipt_data_url(["BPJS KETENAGAKERJAAN", "Nama: ARNI ARIYANTI", "Iuran: Rp 36.800"])
+		with (
+			patch.object(bpjs_proof, "nowdate", return_value="2026-12-26"),
+			patch.object(bpjs_proof, "get_current_employee", return_value=self.emp.name),
+			patch.object(bpjs_proof, "_save_private_proof", side_effect=lambda *a, **kw: f"/private/files/{a[3]}.{a[1]}"),
+		):
+			created = bpjs_proof.submit_bpjs_proof(kes_url, kt_url)
+		self.assertEqual(created["review_status"], "Perlu Cek")
+
+		# Update master Employee name (mixed case) and recheck without editing the proof doc directly.
+		frappe.db.set_value("Employee", self.emp.name, "employee_name", "Arni Ariyanti")
+		kes_bytes = ocr.validate_proof_image(kes_url)[0]
+		kt_bytes = ocr.validate_proof_image(kt_url)[0]
+		with patch.object(bpjs_proof, "_read_attached_bytes", side_effect=[kes_bytes, kt_bytes]):
+			rechecked = bpjs_proof.recheck_bpjs_proof(created["name"])
+
+		self.assertEqual(rechecked["employee_name"], "Arni Ariyanti")
+		self.assertEqual(rechecked["review_status"], "Disetujui", rechecked)
+		self.assertTrue(rechecked["kesehatan_matched"])
+		self.assertTrue(rechecked["kt_matched"])
+
 	def test_gallery_filters_and_sidebar_section_grouping(self):
 		from custom_hr.patches.add_bpjs_proof_sidebar import add_to_sidebar
 
@@ -377,6 +423,7 @@ class TestBpjsProofLiveOcrAndEndToEndDB(unittest.TestCase):
 					{"type": "Link", "label": "Home", "link_type": "Workspace", "link_to": "HRM", "child": 0},
 					{"type": "Section Break", "label": "Outlet", "link_type": "DocType", "child": 0},
 					{"type": "Link", "label": "Outlet", "link_type": "DocType", "link_to": "Outlet", "child": 1},
+					{"type": "Link", "label": "Perjalanan Dinas", "link_type": "DocType", "link_to": "Perjalanan Dinas", "child": 1},
 					{"type": "Link", "label": "Custom Admin Link", "link_type": "Report", "link_to": "Custom Rpt", "child": 0},
 				],
 			}
@@ -390,6 +437,7 @@ class TestBpjsProofLiveOcrAndEndToEndDB(unittest.TestCase):
 				"Home",
 				"Working Calendar",
 				"Attendance",
+				"Perjalanan Dinas",
 				"Galeri Absensi",
 				"Galeri Driver",
 				"Outlet",

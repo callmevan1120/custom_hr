@@ -111,7 +111,10 @@ def _find_duplicate_warning(current_name: str | None, kesehatan_hash: str, kt_ha
 
 def _apply_ocr_results(doc, kesehatan_bytes: bytes, kt_bytes: bytes, kesehatan_hash: str, kt_hash: str, *, ocr_fn=None) -> dict:
 	targets = get_bpjs_proof_targets()
-	employee_name = doc.employee_name or frappe.db.get_value("Employee", doc.employee, "employee_name") or ""
+	live_name = frappe.db.get_value("Employee", doc.employee, "employee_name") if doc.employee else None
+	employee_name = live_name or doc.employee_name or ""
+	if live_name and doc.employee_name != live_name:
+		doc.employee_name = live_name
 
 	kes = evaluate_receipt(kesehatan_bytes, employee_name, targets["kesehatan"], "BPJS Kesehatan", ocr_fn=ocr_fn)
 	kt = evaluate_receipt(kt_bytes, employee_name, targets["kt"], "BPJS Ketenagakerjaan", ocr_fn=ocr_fn)
