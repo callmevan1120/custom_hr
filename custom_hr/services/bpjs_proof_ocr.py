@@ -26,7 +26,7 @@ DEFAULT_CLOSE_DAY = 30
 NAME_MATCH_THRESHOLD = 80.0
 SINGLE_WORD_NAME_THRESHOLD = 85.0
 MAX_IMAGE_BYTES = 5_000_000
-MAX_OCR_EDGE = 1600
+MAX_OCR_EDGE = 1280
 MIN_AMOUNT = 1000
 MAX_AMOUNT = 50_000_000
 
@@ -154,6 +154,8 @@ def _get_ocr_engine():
 
 			_ocr_engine = RapidOCR(
 				params={
+					# EXIF orientation is normalized before OCR; skipping per-line 180° cls cuts inference ~2-3x.
+					"Global.use_cls": False,
 					"EngineConfig.onnxruntime.intra_op_num_threads": 2,
 					"EngineConfig.onnxruntime.inter_op_num_threads": 1,
 				}

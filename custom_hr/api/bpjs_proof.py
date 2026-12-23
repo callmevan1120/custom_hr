@@ -109,6 +109,96 @@ def _find_duplicate_warning(current_name: str | None, kesehatan_hash: str, kt_ha
 	return " ".join(warnings)
 
 
+def _reset_pending_ocr_fields(doc, kesehatan_hash: str, kt_hash: str) -> None:
+	"""Prepare a newly submitted or re-uploaded proof for background OCR without stale results."""
+	targets = get_bpjs_proof_targets()
+	live_name = frappe.db.get_value("Employee", doc.employee, "employee_name") if doc.employee else None
+	if live_name and doc.employee_name != live_name:
+		doc.employee_name = live_name
+
+	doc.kesehatan_expected_amount = targets["kesehatan"]
+	doc.kesehatan_detected_amount = 0
+	doc.kesehatan_detected_name = ""
+	doc.kesehatan_name_score = 0
+	doc.kesehatan_matched = 0
+	doc.kesehatan_summary = ""
+	doc.kesehatan_ocr_text = ""
+	doc.kesehatan_hash = kesehatan_hash
+
+	doc.kt_expected_amount = targets["kt"]
+	doc.kt_detected_amount = 0
+	doc.kt_detected_name = ""
+	doc.kt_name_score = 0
+	doc.kt_matched = 0
+	doc.kt_summary = ""
+	doc.kt_ocr_text = ""
+	doc.kt_hash = kt_hash
+
+	doc.ocr_status = "Menunggu"
+	doc.duplicate_warning = ""
+	doc.match_summary = _("Sedang diverifikasi otomatis oleh OCR...")
+	doc.review_status = "Perlu Cek"
+	doc.auto_approved = 0
+	doc.reviewed_by = None
+	doc.reviewed_on = None
+
+
+def process_bpjs_proof_ocr(
+	name: str,
+	expected_kes_hash: str | None = None,
+	expected_kt_hash: str | None = None,
+) -> dict | None:
+	"""Background worker job: run RapidOCR on saved receipts without blocking the employee submit request."""
+	previous_user = frappe.session.user
+	frappe.set_user("Administrator")
+	try:
+		if not frappe.db.exists(DOCTYPE, name):
+			return None
+		doc = frappe.get_doc(DOCTYPE, name)
+		# Never overwrite a manual HR review completed while the job was queued.
+		if doc.review_status in ("Disetujui", "Ditolak") and doc.reviewed_by:
+			return None
+		# Ignore stale jobs superseded by a newer employee re-upload.
+		if (expected_kes_hash and doc.kesehatan_hash != expected_kes_hash) or (
+			expected_kt_hash and doc.kt_hash != expected_kt_hash
+		):
+			return None
+
+		kes_bytes = _read_attached_bytes(doc.kesehatan_image)
+		kt_bytes = _read_attached_bytes(doc.kt_image)
+		kes_hash = hashlib.sha256(kes_bytes).hexdigest()
+		kt_hash = hashlib.sha256(kt_bytes).hexdigest()
+
+		_apply_ocr_results(doc, kes_bytes, kt_bytes, kes_hash, kt_hash)
+		doc.flags.from_ocr_auto_review = True
+		doc.flags.ignore_permissions = True
+		doc.save()
+		return _serialize_item(doc.as_dict())
+	except Exception:
+		frappe.log_error(
+			title=f"BPJS OCR background failed: {name}",
+			message=frappe.get_traceback(),
+			reference_doctype=DOCTYPE,
+			reference_name=name,
+		)
+		try:
+			if frappe.db.exists(DOCTYPE, name):
+				doc = frappe.get_doc(DOCTYPE, name)
+				if doc.ocr_status == "Menunggu":
+					doc.ocr_status = "Gagal Baca"
+					doc.review_status = "Perlu Cek"
+					doc.auto_approved = 0
+					doc.match_summary = _("Gagal memproses OCR otomatis. Silakan klik Baca Ulang OCR atau periksa manual.")
+					doc.flags.from_ocr_auto_review = True
+					doc.flags.ignore_permissions = True
+					doc.save()
+		except Exception:
+			pass
+		return None
+	finally:
+		frappe.set_user(previous_user)
+
+
 def _apply_ocr_results(doc, kesehatan_bytes: bytes, kt_bytes: bytes, kesehatan_hash: str, kt_hash: str, *, ocr_fn=None) -> dict:
 	targets = get_bpjs_proof_targets()
 	live_name = frappe.db.get_value("Employee", doc.employee, "employee_name") if doc.employee else None
@@ -297,10 +387,20 @@ def submit_bpjs_proof(kesehatan_photo: str, kt_photo: str, period_month: str | N
 	doc.submitted_at = now_datetime()
 	doc.review_note = ""
 
-	_apply_ocr_results(doc, kes_bytes, kt_bytes, kes_hash, kt_hash)
+	_reset_pending_ocr_fields(doc, kes_hash, kt_hash)
 	doc.flags.from_ocr_auto_review = True
 	doc.flags.ignore_permissions = True
 	doc.save()
+
+	frappe.enqueue(
+		"custom_hr.api.bpjs_proof.process_bpjs_proof_ocr",
+		queue="short",
+		timeout=120,
+		enqueue_after_commit=True,
+		name=doc.name,
+		expected_kes_hash=kes_hash,
+		expected_kt_hash=kt_hash,
+	)
 
 	return _serialize_item(doc.as_dict())
 

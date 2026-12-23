@@ -30,7 +30,7 @@ export function formatPeriodLabel(periodMonth) {
 	return name ? `${name} ${year}` : periodMonth
 }
 
-export function proofStatusStyle(reviewStatus, autoApproved = false) {
+export function proofStatusStyle(reviewStatus, autoApproved = false, ocrStatus = "") {
 	if (reviewStatus === "Disetujui") {
 		return {
 			label: autoApproved ? "Disetujui Otomatis" : "Disetujui HRD",
@@ -45,6 +45,14 @@ export function proofStatusStyle(reviewStatus, autoApproved = false) {
 			icon: "x-circle",
 			badge: "bg-red-50 text-red-800 border-red-200",
 			iconTone: "text-red-700",
+		}
+	}
+	if (ocrStatus === "Menunggu") {
+		return {
+			label: "Sedang Diverifikasi",
+			icon: "clock",
+			badge: "bg-blue-50 text-blue-800 border-blue-200",
+			iconTone: "text-blue-700",
 		}
 	}
 	return {

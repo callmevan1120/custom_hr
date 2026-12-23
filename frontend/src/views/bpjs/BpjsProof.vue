@@ -54,24 +54,36 @@
 							<div class="flex flex-col gap-2.5 border-t border-gray-200 pt-3">
 								<div class="flex items-start gap-2 text-sm">
 									<FeatherIcon
-										:name="current.kesehatan_matched ? 'check-circle' : 'alert-circle'"
+										:name="current.kesehatan_matched ? 'check-circle' : isVerifying ? 'clock' : 'alert-circle'"
 										class="h-4 w-4 mt-0.5 shrink-0"
-										:class="current.kesehatan_matched ? 'text-green-700' : 'text-amber-700'"
+										:class="current.kesehatan_matched ? 'text-green-700' : isVerifying ? 'text-blue-700' : 'text-amber-700'"
 									/>
 									<p class="text-gray-800 leading-snug">
 										{{ __("BPJS Kesehatan") }}:
-										{{ current.kesehatan_matched ? __("Terverifikasi") : __("Menunggu pengecekan HRD") }}
+										{{
+											current.kesehatan_matched
+												? __("Terverifikasi")
+												: isVerifying
+													? __("Sedang diverifikasi otomatis...")
+													: __("Menunggu pengecekan HRD")
+										}}
 									</p>
 								</div>
 								<div class="flex items-start gap-2 text-sm">
 									<FeatherIcon
-										:name="current.kt_matched ? 'check-circle' : 'alert-circle'"
+										:name="current.kt_matched ? 'check-circle' : isVerifying ? 'clock' : 'alert-circle'"
 										class="h-4 w-4 mt-0.5 shrink-0"
-										:class="current.kt_matched ? 'text-green-700' : 'text-amber-700'"
+										:class="current.kt_matched ? 'text-green-700' : isVerifying ? 'text-blue-700' : 'text-amber-700'"
 									/>
 									<p class="text-gray-800 leading-snug">
 										{{ __("BPJS Ketenagakerjaan") }}:
-										{{ current.kt_matched ? __("Terverifikasi") : __("Menunggu pengecekan HRD") }}
+										{{
+											current.kt_matched
+												? __("Terverifikasi")
+												: isVerifying
+													? __("Sedang diverifikasi otomatis...")
+													: __("Menunggu pengecekan HRD")
+										}}
 									</p>
 								</div>
 								<div v-if="current.review_note" class="bg-gray-50 rounded-md p-3 border border-gray-200">
@@ -245,7 +257,7 @@
 								:loading="sending"
 								@click="send"
 							>
-								{{ sending ? __("Memeriksa bukti dengan OCR...") : __("Kirim & Verifikasi") }}
+								{{ sending ? __("Mengirim bukti...") : __("Kirim & Verifikasi") }}
 							</Button>
 						</section>
 
@@ -259,16 +271,16 @@
 									class="flex flex-row p-3.5 items-start gap-3"
 								>
 									<FeatherIcon
-										:name="proofStatusStyle(item.review_status, item.auto_approved).icon"
+										:name="proofStatusStyle(item.review_status, item.auto_approved, item.ocr_status).icon"
 										class="h-5 w-5 mt-0.5 shrink-0"
-										:class="proofStatusStyle(item.review_status, item.auto_approved).iconTone"
+										:class="proofStatusStyle(item.review_status, item.auto_approved, item.ocr_status).iconTone"
 									/>
 									<div class="flex flex-col gap-0.5 min-w-0">
 										<span class="text-sm font-semibold text-gray-900">
 											{{ formatPeriodLabel(item.period_month) }}
 										</span>
 										<span class="text-xs font-medium text-gray-700">
-											{{ proofStatusStyle(item.review_status, item.auto_approved).label }}
+											{{ proofStatusStyle(item.review_status, item.auto_approved, item.ocr_status).label }}
 										</span>
 										<span v-if="item.review_note" class="text-xs text-gray-600 line-clamp-2">
 											{{ item.review_note }}
@@ -353,10 +365,40 @@ const windowStartDay = computed(() => status.value?.upload_window_start_day ?? 2
 const windowEndDay = computed(() => status.value?.upload_window_end_day ?? 30)
 const current = computed(() => status.value?.current || null)
 const history = computed(() => status.value?.history || [])
+const isVerifying = computed(
+	() => current.value?.ocr_status === "Menunggu" && current.value?.review_status === "Perlu Cek",
+)
 const currentStyle = computed(() =>
-	proofStatusStyle(current.value?.review_status, current.value?.auto_approved),
+	proofStatusStyle(current.value?.review_status, current.value?.auto_approved, current.value?.ocr_status),
 )
 const ready = computed(() => canSubmitProof(kesehatanPhoto.value, ktPhoto.value, sending.value))
+
+const OCR_POLL_INTERVAL_MS = 2500
+const OCR_POLL_MAX_ATTEMPTS = 15
+let pollTimer = null
+let pollAttempts = 0
+
+function stopPolling() {
+	if (pollTimer) {
+		clearTimeout(pollTimer)
+		pollTimer = null
+	}
+}
+
+function schedulePolling() {
+	stopPolling()
+	if (!isVerifying.value || reuploading.value || pollAttempts >= OCR_POLL_MAX_ATTEMPTS) return
+	pollTimer = setTimeout(async () => {
+		pollTimer = null
+		pollAttempts += 1
+		try {
+			status.value = await statusResource.fetch()
+		} catch {
+			// Ignore transient poll errors; next tick or user revisit will refresh.
+		}
+		schedulePolling()
+	}, OCR_POLL_INTERVAL_MS)
+}
 
 function extractError(err) {
 	return err?.messages?.filter(Boolean).join("\n") || err?.message || __("Terjadi kesalahan. Silakan coba lagi.")
@@ -372,7 +414,7 @@ function fileToCompressedDataUrl(file) {
 			img.onerror = () => resolve(original)
 			img.onload = () => {
 				try {
-					const { width, height } = fitWithin(img.naturalWidth || img.width, img.naturalHeight || img.height, 1600)
+					const { width, height } = fitWithin(img.naturalWidth || img.width, img.naturalHeight || img.height, 1280)
 					const canvas = document.createElement("canvas")
 					canvas.width = width
 					canvas.height = height
@@ -385,7 +427,7 @@ function fileToCompressedDataUrl(file) {
 					ctx.fillStyle = "#ffffff"
 					ctx.fillRect(0, 0, width, height)
 					ctx.drawImage(img, 0, 0, width, height)
-					resolve(canvas.toDataURL("image/jpeg", 0.88))
+					resolve(canvas.toDataURL("image/jpeg", 0.85))
 				} catch {
 					resolve(original)
 				}
@@ -419,6 +461,7 @@ async function onPickFile(kind, event) {
 }
 
 function startReupload() {
+	stopPolling()
 	error.value = ""
 	kesehatanPhoto.value = ""
 	ktPhoto.value = ""
@@ -430,14 +473,18 @@ function cancelReupload() {
 	kesehatanPhoto.value = ""
 	ktPhoto.value = ""
 	reuploading.value = false
+	schedulePolling()
 }
 
 async function load() {
+	stopPolling()
 	loading.value = true
 	loadError.value = ""
 	try {
 		status.value = await statusResource.fetch()
 		reuploading.value = false
+		pollAttempts = 0
+		schedulePolling()
 	} catch (err) {
 		loadError.value = extractError(err)
 	} finally {
@@ -454,15 +501,22 @@ async function send() {
 			kesehatan_photo: kesehatanPhoto.value,
 			kt_photo: ktPhoto.value,
 		})
+		const queued = res?.ocr_status === "Menunggu"
 		const approved = res?.review_status === "Disetujui"
 		toast({
-			title: approved ? __("Disetujui Otomatis") : __("Terkirim — Perlu Cek HRD"),
-			text: approved
-				? __("Nama dan nominal kedua bukti BPJS cocok.")
-				: __("Bukti tersimpan dan menunggu verifikasi HRD."),
-			icon: approved ? "check-circle" : "alert-circle",
+			title: queued
+				? __("Bukti Terkirim")
+				: approved
+					? __("Disetujui Otomatis")
+					: __("Terkirim — Perlu Cek HRD"),
+			text: queued
+				? __("Sedang diverifikasi otomatis. Status akan diperbarui beberapa detik lagi.")
+				: approved
+					? __("Nama dan nominal kedua bukti BPJS cocok.")
+					: __("Bukti tersimpan dan menunggu verifikasi HRD."),
+			icon: queued ? "clock" : approved ? "check-circle" : "alert-circle",
 			position: "bottom-center",
-			iconClasses: approved ? "text-green-600" : "text-amber-600",
+			iconClasses: queued ? "text-blue-600" : approved ? "text-green-600" : "text-amber-600",
 		})
 		kesehatanPhoto.value = ""
 		ktPhoto.value = ""
@@ -487,6 +541,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+	stopPolling()
 	window.removeEventListener("keydown", onKeydown)
 })
 </script>

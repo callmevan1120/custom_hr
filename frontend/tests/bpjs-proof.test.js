@@ -33,6 +33,10 @@ test("proofStatusStyle returns icon + text for all statuses (never color-only)",
 	assert.equal(pending.label, "Perlu Cek HRD")
 	assert.equal(pending.icon, "alert-circle")
 
+	const verifying = proofStatusStyle("Perlu Cek", false, "Menunggu")
+	assert.equal(verifying.label, "Sedang Diverifikasi")
+	assert.equal(verifying.icon, "clock")
+
 	const rejected = proofStatusStyle("Ditolak", false)
 	assert.equal(rejected.icon, "x-circle")
 })
