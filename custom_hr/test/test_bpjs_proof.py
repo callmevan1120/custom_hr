@@ -48,6 +48,29 @@ class TestBpjsOcrMatchingLogic(unittest.TestCase):
 		self.assertIn(36800, amounts)
 		self.assertNotIn(2026, amounts)
 
+	def test_extract_rupiah_amounts_ignores_npwp_and_leading_zero_numbers(self):
+		lines = [
+			"Pay",
+			"Rp 18.000",
+			"Jumlah Pembayaran",
+			"Rp18.000",
+			"Jakarta Selatan 12950",
+			"NPWP:74.557.562.1-031.000",
+			"31.234.567.8-415.000",
+			"Kode Cabang: 035.000",
+		]
+		self.assertEqual(ocr.extract_rupiah_amounts(lines), [18000])
+
+		res = ocr.evaluate_receipt(
+			b"fake",
+			"Arni Ariyanti",
+			35000,
+			"BPJS Kesehatan",
+			ocr_fn=lambda _: lines,
+		)
+		self.assertFalse(res["amount_matched"])
+		self.assertEqual(res["detected_amount"], 18000)
+
 	def test_fuzzy_name_matching_supports_truncated_bank_names_and_rejects_wrong_person(self):
 		matched, score, line = ocr.match_employee_name(
 			"MUHAMMAD HENDRAWAN SANTOSO",
@@ -163,6 +186,42 @@ class TestBpjsProofLiveOcrAndEndToEndDB(unittest.TestCase):
 		frappe.db.rollback()
 		frappe.set_user(self.previous_user)
 
+	def _submit_and_run_ocr(self, kes_url: str, kt_url: str, *, day: str = "2026-12-26") -> dict:
+		stored: dict[str, bytes] = {}
+		queued: list[tuple[tuple, dict]] = []
+
+		def fake_save(content, ext, attached_to_name, filename_prefix):
+			url = f"/private/files/{filename_prefix}.{ext}"
+			stored[url] = content
+			return url
+
+		def fake_enqueue(*args, **kwargs):
+			queued.append((args, kwargs))
+
+		with (
+			patch.object(bpjs_proof, "nowdate", return_value=day),
+			patch.object(bpjs_proof, "get_current_employee", return_value=self.emp.name),
+			patch.object(bpjs_proof, "_save_private_proof", side_effect=fake_save),
+			patch.object(frappe, "enqueue", side_effect=fake_enqueue),
+		):
+			pending = bpjs_proof.submit_bpjs_proof(kes_url, kt_url)
+
+		self.assertEqual(pending["ocr_status"], "Menunggu")
+		self.assertEqual(len(queued), 1)
+		q_args, q_kwargs = queued[0]
+		self.assertEqual(q_args[0], "custom_hr.api.bpjs_proof.process_bpjs_proof_ocr")
+		self.assertEqual(q_kwargs["queue"], "short")
+		self.assertTrue(q_kwargs["enqueue_after_commit"])
+
+		with patch.object(bpjs_proof, "_read_attached_bytes", side_effect=lambda url: stored[url]):
+			result = bpjs_proof.process_bpjs_proof_ocr(
+				q_kwargs["name"],
+				expected_kes_hash=q_kwargs["expected_kes_hash"],
+				expected_kt_hash=q_kwargs["expected_kt_hash"],
+			)
+		self.assertIsNotNone(result)
+		return result
+
 	def test_live_rapidocr_auto_approves_matching_receipts_and_blocks_duplicate_reuse(self):
 		kes_url = _render_receipt_data_url(
 			[
@@ -188,7 +247,6 @@ class TestBpjsProofLiveOcrAndEndToEndDB(unittest.TestCase):
 		with (
 			patch.object(bpjs_proof, "nowdate", return_value="2026-12-26"),
 			patch.object(bpjs_proof, "get_current_employee", return_value=self.emp.name),
-			patch.object(bpjs_proof, "_save_private_proof", side_effect=lambda *a, **kw: f"/private/files/{a[3]}.{a[1]}"),
 		):
 			# Identical image in both slots must be rejected immediately.
 			with self.assertRaises(frappe.ValidationError):
@@ -198,7 +256,7 @@ class TestBpjsProofLiveOcrAndEndToEndDB(unittest.TestCase):
 			with self.assertRaises(frappe.ValidationError):
 				bpjs_proof.submit_bpjs_proof(kes_url, kt_url, period_month="2026-11")
 
-			res = bpjs_proof.submit_bpjs_proof(kes_url, kt_url)
+		res = self._submit_and_run_ocr(kes_url, kt_url, day="2026-12-26")
 
 		self.assertEqual(res["period_month"], "2026-12")
 		self.assertEqual(res["ocr_status"], "Cocok", res)
@@ -210,12 +268,7 @@ class TestBpjsProofLiveOcrAndEndToEndDB(unittest.TestCase):
 		self.assertEqual(res["kt_detected_amount"], 36800)
 
 		# Reusing the exact same receipt image in the next month must NOT auto-approve (flagged duplicate).
-		with (
-			patch.object(bpjs_proof, "nowdate", return_value="2027-01-26"),
-			patch.object(bpjs_proof, "get_current_employee", return_value=self.emp.name),
-			patch.object(bpjs_proof, "_save_private_proof", side_effect=lambda *a, **kw: f"/private/files/{a[3]}.{a[1]}"),
-		):
-			dup_res = bpjs_proof.submit_bpjs_proof(kes_url, kt_url)
+		dup_res = self._submit_and_run_ocr(kes_url, kt_url, day="2027-01-26")
 
 		self.assertEqual(dup_res["period_month"], "2027-01")
 		self.assertEqual(dup_res["review_status"], "Perlu Cek", dup_res)
@@ -246,18 +299,17 @@ class TestBpjsProofLiveOcrAndEndToEndDB(unittest.TestCase):
 			]
 		)
 
+		res = self._submit_and_run_ocr(kes_admin_only, kt_valid, day="2026-10-28")
+		self.assertEqual(res["period_month"], "2026-10")
+		self.assertEqual(res["review_status"], "Perlu Cek", res)
+		self.assertFalse(res["kesehatan_matched"])
+		self.assertTrue(res["kt_matched"])
+		self.assertEqual(res["kesehatan_detected_amount"], 37500)
+
 		with (
 			patch.object(bpjs_proof, "nowdate", return_value="2026-10-28"),
 			patch.object(bpjs_proof, "get_current_employee", return_value=self.emp.name),
-			patch.object(bpjs_proof, "_save_private_proof", side_effect=lambda *a, **kw: f"/private/files/{a[3]}.{a[1]}"),
 		):
-			res = bpjs_proof.submit_bpjs_proof(kes_admin_only, kt_valid)
-			self.assertEqual(res["period_month"], "2026-10")
-			self.assertEqual(res["review_status"], "Perlu Cek", res)
-			self.assertFalse(res["kesehatan_matched"])
-			self.assertTrue(res["kt_matched"])
-			self.assertEqual(res["kesehatan_detected_amount"], 37500)
-
 			# Employee can re-upload while status is Perlu Cek during the 26-30 window.
 			status = bpjs_proof.get_bpjs_proof_status()
 			self.assertEqual(status["period_month"], "2026-10")
@@ -268,6 +320,28 @@ class TestBpjsProofLiveOcrAndEndToEndDB(unittest.TestCase):
 			reviewed = bpjs_proof.review_bpjs_proof(res["name"], "Disetujui", "Admin bank Rp 2.500 terverifikasi")
 			self.assertEqual(reviewed["review_status"], "Disetujui")
 			self.assertEqual(reviewed["review_note"], "Admin bank Rp 2.500 terverifikasi")
+
+	def test_background_ocr_skips_stale_reupload_and_manual_review(self):
+		kes_url = _render_receipt_data_url(["BPJS KESEHATAN", "Nama: YESI RAHMAWATI", "Tagihan: Rp 35.000"])
+		kt_url = _render_receipt_data_url(["BPJS KETENAGAKERJAAN", "Nama: YESI RAHMAWATI", "Iuran: Rp 36.800"])
+		with (
+			patch.object(bpjs_proof, "nowdate", return_value="2026-11-26"),
+			patch.object(bpjs_proof, "get_current_employee", return_value=self.emp.name),
+			patch.object(bpjs_proof, "_save_private_proof", side_effect=lambda *a, **kw: f"/private/files/{a[3]}.{a[1]}"),
+			patch.object(frappe, "enqueue"),
+		):
+			created = bpjs_proof.submit_bpjs_proof(kes_url, kt_url)
+
+		# Stale job with outdated hash is ignored without touching the doc.
+		self.assertIsNone(
+			bpjs_proof.process_bpjs_proof_ocr(created["name"], expected_kes_hash="outdated-hash")
+		)
+		self.assertEqual(frappe.db.get_value("BPJS Payment Proof", created["name"], "ocr_status"), "Menunggu")
+
+		# Manual HR decision completed while queued is never overwritten by a delayed worker.
+		bpjs_proof.review_bpjs_proof(created["name"], "Ditolak", "Foto terpotong")
+		self.assertIsNone(bpjs_proof.process_bpjs_proof_ocr(created["name"]))
+		self.assertEqual(frappe.db.get_value("BPJS Payment Proof", created["name"], "review_status"), "Ditolak")
 
 	def test_upload_window_only_allows_days_26_to_30(self):
 		self.assertFalse(bpjs_proof.is_bpjs_upload_window_open("2026-12-25"))
@@ -323,17 +397,30 @@ class TestBpjsProofLiveOcrAndEndToEndDB(unittest.TestCase):
 			with self.assertRaises(frappe.PermissionError):
 				bpjs_proof.submit_bpjs_proof("data:image/png;base64,abc", "data:image/png;base64,def")
 
+	def test_recheck_refreshes_employee_name_from_master(self):
+		kes_url = _render_receipt_data_url(["BPJS KESEHATAN", "Nama: ARNI ARIYANTI", "Tagihan: Rp 35.000"])
+		kt_url = _render_receipt_data_url(["BPJS KETENAGAKERJAAN", "Nama: ARNI ARIYANTI", "Iuran: Rp 36.800"])
+		created = self._submit_and_run_ocr(kes_url, kt_url, day="2026-12-26")
+		self.assertEqual(created["review_status"], "Perlu Cek")
+
+		# Update master Employee name (mixed case) and recheck without editing the proof doc directly.
+		frappe.db.set_value("Employee", self.emp.name, "employee_name", "Arni Ariyanti")
+		kes_bytes = ocr.validate_proof_image(kes_url)[0]
+		kt_bytes = ocr.validate_proof_image(kt_url)[0]
+		with patch.object(bpjs_proof, "_read_attached_bytes", side_effect=[kes_bytes, kt_bytes]):
+			rechecked = bpjs_proof.recheck_bpjs_proof(created["name"])
+
+		self.assertEqual(rechecked["employee_name"], "Arni Ariyanti")
+		self.assertEqual(rechecked["review_status"], "Disetujui", rechecked)
+		self.assertTrue(rechecked["kesehatan_matched"])
+		self.assertTrue(rechecked["kt_matched"])
+
 	def test_gallery_filters_and_sidebar_section_grouping(self):
 		from custom_hr.patches.add_bpjs_proof_sidebar import add_to_sidebar
 
 		kes_url = _render_receipt_data_url(["BPJS KESEHATAN", "Nama: YESI RAHMAWATI", "Tagihan: Rp 35.000"])
 		kt_url = _render_receipt_data_url(["BPJS KETENAGAKERJAAN", "Nama: YESI RAHMAWATI", "Iuran: Rp 36.800"])
-		with (
-			patch.object(bpjs_proof, "nowdate", return_value="2026-12-26"),
-			patch.object(bpjs_proof, "get_current_employee", return_value=self.emp.name),
-			patch.object(bpjs_proof, "_save_private_proof", side_effect=lambda *a, **kw: f"/private/files/{a[3]}.{a[1]}"),
-		):
-			created = bpjs_proof.submit_bpjs_proof(kes_url, kt_url)
+		created = self._submit_and_run_ocr(kes_url, kt_url, day="2026-12-26")
 
 		gallery = bpjs_proof.get_bpjs_proof_gallery(period_month="2026-12", outlet=self.outlet, review_status="Disetujui", search="YESI")
 		self.assertEqual(gallery["total"], 1)
@@ -377,6 +464,7 @@ class TestBpjsProofLiveOcrAndEndToEndDB(unittest.TestCase):
 					{"type": "Link", "label": "Home", "link_type": "Workspace", "link_to": "HRM", "child": 0},
 					{"type": "Section Break", "label": "Outlet", "link_type": "DocType", "child": 0},
 					{"type": "Link", "label": "Outlet", "link_type": "DocType", "link_to": "Outlet", "child": 1},
+					{"type": "Link", "label": "Perjalanan Dinas", "link_type": "DocType", "link_to": "Perjalanan Dinas", "child": 1},
 					{"type": "Link", "label": "Custom Admin Link", "link_type": "Report", "link_to": "Custom Rpt", "child": 0},
 				],
 			}
@@ -390,6 +478,7 @@ class TestBpjsProofLiveOcrAndEndToEndDB(unittest.TestCase):
 				"Home",
 				"Working Calendar",
 				"Attendance",
+				"Perjalanan Dinas",
 				"Galeri Absensi",
 				"Galeri Driver",
 				"Outlet",
@@ -397,6 +486,9 @@ class TestBpjsProofLiveOcrAndEndToEndDB(unittest.TestCase):
 				"Overtime List",
 			],
 		)
+		self.assertTrue(any(r.label == "Perjalanan Dinas" and r.link_to == "Travel Request" for r in top_links))
+		self.assertFalse(any(r.link_to == "Perjalanan Dinas" for r in sb.items))
+		self.assertTrue(any(r.link_to == "Rekap Perjalanan Dinas" and r.child == 1 for r in sb.items))
 		self.assertTrue(all(r.icon for r in top_links))
 		self.assertTrue(all(int(r.open_in_new_tab or 0) == 0 for r in sb.items if r.label != "Custom Admin Link"))
 
@@ -416,7 +508,7 @@ class TestBpjsProofLiveOcrAndEndToEndDB(unittest.TestCase):
 		self.assertEqual(sb.items[-1].label, "Custom Admin Link")
 		self.assertFalse(apply_optimized_layout(sb))
 
-		# Dock mounts custom_hr onto the Frappe HR rail and stays idempotent.
+		# Dock ships custom_hr as a standalone Desk app (not mounted onto Frappe HR) and stays idempotent.
 		if frappe.db.exists("DocType", "Dock"):
 			from frappe.desk.doctype.dock.dock import get_app_base, mounted_apps
 
@@ -433,5 +525,7 @@ class TestBpjsProofLiveOcrAndEndToEndDB(unittest.TestCase):
 
 			dock_doc = frappe.get_doc("Dock", "custom_hr")
 			self.assertTrue(dock_doc.is_exported())
-			self.assertEqual(mounted_apps().get("custom_hr"), "hrms")
-			self.assertTrue(any(row["link_to"] == "HRM" and row["icon"] == "users-soft" for row in get_app_base("hrms")))
+			self.assertFalse(dock_doc.mount_on)
+			self.assertNotIn("custom_hr", mounted_apps())
+			self.assertFalse(any(row["link_to"] == "HRM" for row in get_app_base("hrms")))
+			self.assertTrue(any(row["link_to"] == "HRM" and row["icon"] == "users-soft" for row in get_app_base("custom_hr")))

@@ -354,7 +354,8 @@ class TestOutletCheckout(unittest.TestCase):
 
 	def test_existing_out_can_be_deleted_so_attendance_can_be_retried(self):
 		self.persist_out()
-		self.assertNotIn("on_trash", vars(type(self.doc)))
+		with patch("frappe.db.has_column", return_value=False), patch("frappe.db.exists", return_value=False):
+			self.doc.on_trash()
 
 	def test_outlet_out_queues_only_its_pair_after_commit(self):
 		prepare_or_protect_checkin(self.doc)

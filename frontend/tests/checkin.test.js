@@ -65,7 +65,7 @@ test("new action has one UUID and only minimal retry metadata is stored", () => 
 	f.begin("IN", "face")
 	assert.equal(f.pending.request_id, ID)
 	assert.equal(f.begin("OUT", "standard").log_type, "IN")
-	assert.deepEqual(Object.keys(JSON.parse(store.getItem(f.key))).sort(), ["channel", "employee", "expected_checkin", "log_type", "request_id", "uncertain", "work_date"])
+	assert.deepEqual(Object.keys(JSON.parse(store.getItem(f.key))).sort(), ["channel", "employee", "expected_checkin", "log_type", "request_id", "shift", "uncertain", "work_date"])
 })
 test("successful submission returns the final stored shift and clears pending metadata", async () => {
 	const f = flow()
@@ -199,4 +199,26 @@ test("restored metadata is whitelisted and cannot retain extra biometric fields"
 	assert.equal(restored.pending.request_id, ID)
 	assert.equal(restored.pending.descriptor, undefined)
 	assert.equal(restored.pending.photo, undefined)
+})
+
+test("chosen shift survives uncertain reload and discardIfStale clears only incompatible sessions", async () => {
+	const store = storage(), f = flow(store)
+	f.begin("IN", "standard", { workDate: "2026-10-15", shift: "Shift Penuh" })
+	await assert.rejects(f.submit(async () => { throw new Error("offline") }, {}))
+	const restored = flow(store)
+	assert.equal(restored.pending.shift, "Shift Penuh")
+	// Same day and still IN -> keep pending for retry
+	assert.equal(restored.discardIfStale({ employee: "EMP", next_action: "IN", allowed: true, shift_work_date: "2026-10-15" }), false)
+	assert.equal(restored.pending.request_id, ID)
+	// Next day -> stale, clear automatically
+	assert.equal(restored.discardIfStale({ employee: "EMP", next_action: "IN", allowed: true, shift_work_date: "2026-10-16" }), true)
+	assert.equal(restored.pending, null)
+
+	// Stale OUT for an already-closed IN session clears automatically
+	const outFlow = flow()
+	outFlow.begin("OUT", "standard", { checkin: "OLD-IN", workDate: "2026-10-15" })
+	await assert.rejects(outFlow.submit(async () => { throw new Error("offline") }, {}))
+	assert.equal(outFlow.discardIfStale({ employee: "EMP", next_action: "OUT", allowed: true, paired_checkin: "OLD-IN" }), false)
+	assert.equal(outFlow.discardIfStale({ employee: "EMP", next_action: "IN", allowed: true, paired_checkin: null }), true)
+	assert.equal(outFlow.pending, null)
 })

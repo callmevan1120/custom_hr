@@ -66,6 +66,17 @@ class TestAttendanceDuration(unittest.TestCase):
 		svc.fill_durations(doc)
 		self.assertEqual(doc.missing_checkout, 1)
 
+	def test_clear_missing_checkout_flag_and_absent_or_leave_suppress_missing_checkout(self):
+		for status in ("Absent", "On Leave"):
+			doc = attendance(status=status, in_time="2026-10-26 08:00:00", missing_checkout=0)
+			svc.fill_durations(doc)
+			self.assertEqual(doc.missing_checkout, 0)
+
+		doc = attendance(status="Present", in_time="2026-10-26 08:00:00", missing_checkout=0)
+		doc.flags = frappe._dict(clear_missing_checkout=True)
+		svc.fill_durations(doc)
+		self.assertEqual(doc.missing_checkout, 0)
+
 	def test_a_complete_pair_or_an_existing_flag_is_left_alone(self):
 		doc = attendance(working_hours=8, in_time="2026-10-26 08:00:00", out_time="2026-10-26 16:00:00")
 		svc.fill_durations(doc)

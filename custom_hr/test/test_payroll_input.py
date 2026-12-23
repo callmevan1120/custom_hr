@@ -1,12 +1,13 @@
 """Payroll period input: the 26-25 period and what saving one cell does to its Additional Salary."""
 
+from decimal import Decimal
 import unittest
 from datetime import date
 from unittest.mock import patch
 
 import frappe
 
-from custom_hr.api.payroll_input import period_bounds, plan_cell
+from custom_hr.api.payroll_input import _attendance, period_bounds, plan_cell
 
 
 class TestPayrollInput(unittest.TestCase):
@@ -28,3 +29,14 @@ class TestPayrollInput(unittest.TestCase):
 	def test_a_cell_with_several_entries_is_never_touched(self):
 		self.assertEqual(plan_cell([20000, 30000], 50000), "locked")
 		self.assertEqual(plan_cell([20000, 30000], 0), "locked")
+
+	def test_attendance_summary_prorates_half_day_by_working_hours_over_8(self):
+		row = frappe._dict(employee="EMP-1", hadir=Decimal("20.43750000"), telat=0, pulang_cepat=0, tidak_out=0)
+		with patch("frappe.db.sql", return_value=[row]) as sql:
+			result = _attendance(["EMP-1"], date(2026, 9, 26), date(2026, 10, 25))
+		query, params = sql.call_args.args[0], sql.call_args.args[1]
+		self.assertIn("working_hours", query)
+		self.assertIn("missing_checkout", query)
+		self.assertIn("half_day_status", query)
+		self.assertEqual(params["half_day_hours"], 8.0)
+		self.assertEqual(result["EMP-1"].hadir, 20.4375)

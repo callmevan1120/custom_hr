@@ -50,3 +50,5 @@ custom_hr.patches.add_user_activity_monitor_sidebar
 custom_hr.patches.add_bpjs_proof_sidebar
 custom_hr.patches.optimize_hrm_sidebar
 custom_hr.patches.make_overtime_request_submittable
+custom_hr.patches.unmount_hrm_dock
+custom_hr.patches.setup_native_travel_request

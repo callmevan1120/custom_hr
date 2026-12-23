@@ -26,7 +26,7 @@ DEFAULT_CLOSE_DAY = 30
 NAME_MATCH_THRESHOLD = 80.0
 SINGLE_WORD_NAME_THRESHOLD = 85.0
 MAX_IMAGE_BYTES = 5_000_000
-MAX_OCR_EDGE = 1600
+MAX_OCR_EDGE = 1280
 MIN_AMOUNT = 1000
 MAX_AMOUNT = 50_000_000
 
@@ -41,11 +41,15 @@ HONORIFICS = frozenset({"BPK", "BAPAK", "IBU", "SDR", "SDRI", "TN", "NY", "NN", 
 BPJS_COMMON_KEYWORDS = ("BPJS", "JKN", "KESEHATAN", "KETENAGAKERJAAN", "BPJSTK", "JAMSOSTEK", "JMO", "BPU", "88888")
 
 # Formatted thousand-separated currency numbers (e.g. 35.000, 36.800, 35.000,00, 35,000.00).
-FORMATTED_AMOUNT_RE = re.compile(r"(?<!\d)(\d{1,3}(?:[.,]\d{3})+)(?:([.,])(\d{2}))?(?!\d)")
+# Leading digit must be 1-9 so NPWP/kode segments like 031.000 or 74.557.562.1 are never matched.
+FORMATTED_AMOUNT_RE = re.compile(r"(?<![\d.,])([1-9]\d{0,2}(?:[.,]\d{3})+)(?:([.,])(\d{2}))?(?![.,]?\d)")
 # Plain integers explicitly prefixed with Rp / IDR (e.g. Rp 35000, IDR 36800).
-PREFIXED_PLAIN_AMOUNT_RE = re.compile(r"(?:RP\.?|IDR)\s*(\d{4,7})(?:[.,]\d{2})?(?!\d)", re.IGNORECASE)
+PREFIXED_PLAIN_AMOUNT_RE = re.compile(r"(?:RP\.?|IDR)\s*([1-9]\d{3,6})(?:[.,]\d{2})?(?!\d)", re.IGNORECASE)
 # Date patterns like 21/12/2026 or 21-12-2026 or 2026-12-21 to avoid mistaking years for amounts.
 DATE_TOKEN_RE = re.compile(r"\b(?:\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}[/-]\d{1,2}[/-]\d{1,2})\b")
+# Indonesian NPWP (15-digit dotted format like 74.557.562.1-031.000) and NPWP footer lines.
+NPWP_TOKEN_RE = re.compile(r"\b\d{2}\.\d{3}\.\d{3}\.\d-\d{3}\.\d{3}\b")
+NPWP_LINE_RE = re.compile(r"\bNPWP\b", re.IGNORECASE)
 
 _ocr_lock = threading.Lock()
 _ocr_engine = None
@@ -150,6 +154,8 @@ def _get_ocr_engine():
 
 			_ocr_engine = RapidOCR(
 				params={
+					# EXIF orientation is normalized before OCR; skipping per-line 180° cls cuts inference ~2-3x.
+					"Global.use_cls": False,
 					"EngineConfig.onnxruntime.intra_op_num_threads": 2,
 					"EngineConfig.onnxruntime.inter_op_num_threads": 1,
 				}
@@ -258,7 +264,10 @@ def extract_rupiah_amounts(lines: list[str]) -> list[int]:
 			found.append(value)
 
 	for raw_line in lines:
-		line = DATE_TOKEN_RE.sub(" ", raw_line or "")
+		if NPWP_LINE_RE.search(raw_line or ""):
+			continue
+		line = NPWP_TOKEN_RE.sub(" ", raw_line or "")
+		line = DATE_TOKEN_RE.sub(" ", line)
 		# Fix common O/l OCR slips only inside Rp/IDR-prefixed numeric runs.
 		line = re.sub(
 			r"(?i)(RP\.?|IDR)\s*([0-9OoIl.,]+)",

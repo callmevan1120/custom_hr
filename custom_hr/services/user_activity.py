@@ -581,6 +581,7 @@ DOCTYPE_LABELS = {
 	"HR Settings": "Pengaturan HR",
 	"Payroll Settings": "Pengaturan Payroll",
 	"Perjalanan Dinas": "Perjalanan Dinas",
+	"Travel Request": "Perjalanan Dinas (Travel Request)",
 	"Email Queue": "Antrean Email",
 	"WhatsApp Message": "Pesan WhatsApp",
 	"Notification Log": "Notifikasi",

@@ -203,7 +203,10 @@ class CustomEmployeeCheckin(BaseEmployeeCheckin):
 		if self.name:
 			condition &= log.name != self.name
 		last_log = (
-			frappe.qb.from_(log).select(log.name, log.log_type, log.time, log.shift_actual_end, log.shift, log.shift_end)
+			frappe.qb.from_(log).select(
+				log.name, log.employee, log.log_type, log.time,
+				log.shift_actual_end, log.shift, log.shift_start, log.shift_end, log.shift_work_date,
+			)
 			.where(condition).orderby(log.time, log.name, order=frappe.qb.desc)
 			.limit(1).for_update().run(as_dict=True)
 		)
@@ -226,6 +229,22 @@ class CustomEmployeeCheckin(BaseEmployeeCheckin):
 		from custom_hr.hrm.doctype.overtime_request.overtime_request import stamp_checkin_shift
 
 		stamp_checkin_shift(self)
+
+	def on_trash(self):
+		if hasattr(super(), "on_trash"):
+			super().on_trash()
+		# Clear read-only references HR cannot edit manually; active (docstatus != 2) Attendances stay linked.
+		for field in ("source_checkin", "source_checkout"):
+			if frappe.db.has_column("Attendance", field):
+				att = frappe.qb.DocType("Attendance")
+				col = getattr(att, field)
+				frappe.qb.update(att).set(col, None).where((att.docstatus == 2) & (col == self.name)).run()
+		if frappe.db.has_column("Employee Checkin", "paired_checkin"):
+			ec = frappe.qb.DocType("Employee Checkin")
+			frappe.qb.update(ec).set(ec.paired_checkin, None).where(ec.paired_checkin == self.name).run()
+		if frappe.db.exists("DocType", "Grooming Check") and frappe.db.has_column("Grooming Check", "checkin"):
+			gc = frappe.qb.DocType("Grooming Check")
+			frappe.qb.update(gc).set(gc.checkin, None).where(gc.checkin == self.name).run()
 
 	def queue_realtime_attendance(self):
 		"""Mark attendance as soon as a check-out completes the day's pair.

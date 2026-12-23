@@ -11,7 +11,9 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, cint, date_diff, getdate
 
-from hrms.api import get_current_employee, get_holidays_for_calendar
+from hrms.api import get_holidays_for_calendar
+
+from custom_hr.services.employee_outlet import get_current_employee
 
 
 ATTENDANCE_STATUSES = ("Present", "Half Day", "Absent", "On Leave", "Work From Home")

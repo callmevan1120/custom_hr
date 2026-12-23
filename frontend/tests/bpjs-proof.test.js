@@ -5,6 +5,7 @@ import {
 	canSubmitProof,
 	formatPeriodLabel,
 	formatRupiah,
+	isAllowedProofFile,
 	isBpjsMenuVisible,
 	proofStatusStyle,
 } from "../src/utils/bpjsProof.js"
@@ -32,6 +33,10 @@ test("proofStatusStyle returns icon + text for all statuses (never color-only)",
 	assert.equal(pending.label, "Perlu Cek HRD")
 	assert.equal(pending.icon, "alert-circle")
 
+	const verifying = proofStatusStyle("Perlu Cek", false, "Menunggu")
+	assert.equal(verifying.label, "Sedang Diverifikasi")
+	assert.equal(verifying.icon, "clock")
+
 	const rejected = proofStatusStyle("Ditolak", false)
 	assert.equal(rejected.icon, "x-circle")
 })
@@ -55,4 +60,14 @@ test("isBpjsMenuVisible respects server bpjs_proof_open flag, outlet crew rule, 
 	assert.equal(isBpjsMenuVisible({ outlet: "Outlet A" }, new Date(2026, 11, 26)), true)
 	assert.equal(isBpjsMenuVisible({ outlet: "Outlet A" }, new Date(2026, 11, 30)), true)
 	assert.equal(isBpjsMenuVisible({ outlet: "Outlet A" }, new Date(2026, 11, 31)), false)
+})
+
+test("isAllowedProofFile accepts mobile image/jpg, empty MIME with image extension, and rejects non-images", () => {
+	assert.equal(isAllowedProofFile({ type: "image/jpeg", name: "struk.jpg" }), true)
+	assert.equal(isAllowedProofFile({ type: "image/jpg", name: "struk.jpg" }), true)
+	assert.equal(isAllowedProofFile({ type: "image/heic", name: "IMG_001.HEIC" }), true)
+	assert.equal(isAllowedProofFile({ type: "", name: "WhatsApp_Image.jpeg" }), true)
+	assert.equal(isAllowedProofFile({ type: "", name: "" }), true)
+	assert.equal(isAllowedProofFile({ type: "application/pdf", name: "struk.pdf" }), false)
+	assert.equal(isAllowedProofFile({ type: "", name: "dokumen.pdf" }), false)
 })

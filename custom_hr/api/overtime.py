@@ -14,8 +14,12 @@ def get_permission_query_conditions(user=None, doctype="Overtime Request"):
 	if _sees_all(user):
 		return ""
 	me = frappe.db.escape(user)
-	# Non-outlet requests have no outlet to scope by: their recorded (Department) approvers see them.
-	recorded = f"`tabOvertime Request`.`approver_1` = {me} or `tabOvertime Request`.`approver_2` = {me}"
+	# Non-outlet requests have no outlet to scope by: their recorded (Department) approvers and creator see them.
+	recorded = (
+		f"`tabOvertime Request`.`approver_1` = {me}"
+		f" or `tabOvertime Request`.`approver_2` = {me}"
+		f" or (`tabOvertime Request`.`owner` = {me} and (`tabOvertime Request`.`outlet` is null or `tabOvertime Request`.`outlet` = ''))"
+	)
 	if doctype == "Overtime List":
 		recorded = f"`tabOvertime List`.`overtime_request` in (select `tabOvertime Request`.`name` from `tabOvertime Request` where {recorded})"
 	outlets = _their_outlets(user)

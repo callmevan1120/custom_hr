@@ -1,6 +1,10 @@
 import frappe
 from frappe import _
-from hrms.hr.doctype.leave_application.leave_application import LeaveApplication
+from frappe.utils import cint, formatdate, get_link_to_form, getdate
+from hrms.hr.doctype.leave_application.leave_application import (
+	AttendanceAlreadyMarkedError,
+	LeaveApplication,
+)
 
 ATTACHMENT_EXEMPT_WORKFLOW_STATES = frozenset({"", "Open", "Rejected", "Cancelled", "Rejected (Draft Lama)"})
 
@@ -70,14 +74,99 @@ class CustomLeaveApplication(LeaveApplication):
 		if self.status != "Rejected" and not has_leave_attachment(self.name):
 			frappe.throw(_("Lampiran wajib diunggah sebelum pengajuan izin disubmit/disetujui."))
 
+	def _effective_half_day_date(self):
+		if not cint(self.get("half_day")):
+			return None
+		if self.get("half_day_date"):
+			return getdate(self.half_day_date)
+		if self.get("from_date") and self.get("to_date") and getdate(self.from_date) == getdate(self.to_date):
+			return getdate(self.from_date)
+		return None
+
 	def validate_attendance(self):
-		if not self.get("izin_per_jam"):
+		if self.get("izin_per_jam"):
+			return
+		half_day_date = self._effective_half_day_date()
+		if not half_day_date:
 			super().validate_attendance()
+			return
+
+		# Allow Half Day leave even when the employee already has a Present/WFH Attendance on half_day_date;
+		# full-day dates in a multi-day range still reject existing Present/WFH Attendance.
+		attendance_dates = frappe.get_all(
+			"Attendance",
+			filters=[
+				["employee", "=", self.employee],
+				["attendance_date", "between", [self.from_date, self.to_date]],
+				["attendance_date", "!=", half_day_date],
+				["status", "in", ["Present", "Work From Home"]],
+				["docstatus", "=", 1],
+				["half_day_status", "!=", "Absent"],
+			],
+			fields=["name", "attendance_date"],
+			order_by="attendance_date",
+		)
+		if attendance_dates:
+			frappe.throw(
+				_("Attendance for employee {0} is already marked for the following dates: {1}").format(
+					self.employee,
+					(
+						"<br><ul><li>"
+						+ "</li><li>".join(
+							get_link_to_form("Attendance", a.name, label=formatdate(a.attendance_date))
+							for a in attendance_dates
+						)
+						+ "</li></ul>"
+					),
+				),
+				AttendanceAlreadyMarkedError,
+			)
 
 	def update_attendance(self):
 		if not self.get("izin_per_jam"):
 			super().update_attendance()
 
 	def cancel_attendance(self):
-		if not self.get("izin_per_jam"):
+		if self.get("izin_per_jam"):
+			return
+		half_day_date = self._effective_half_day_date()
+		if not half_day_date:
 			super().cancel_attendance()
+			return
+		if self.docstatus != 2:
+			return
+
+		attendances = frappe.get_all(
+			"Attendance",
+			filters={
+				"employee": self.employee,
+				"attendance_date": ["between", [self.from_date, self.to_date]],
+				"docstatus": ["<", 2],
+				"status": ["in", ["On Leave", "Half Day"]],
+			},
+			fields=["name", "attendance_date", "status", "in_time", "out_time", "leave_application"],
+			ignore_permissions=True,
+		)
+		for row in attendances:
+			if row.leave_application and row.leave_application != self.name:
+				continue
+			has_checkin_work = bool(
+				row.in_time
+				or row.out_time
+				or frappe.db.exists("Employee Checkin", {"attendance": row.name})
+			)
+			if row.status == "Half Day" and getdate(row.attendance_date) == half_day_date and has_checkin_work:
+				# Restore check-in-backed Attendance to Present instead of wiping out the work day.
+				frappe.db.set_value(
+					"Attendance",
+					row.name,
+					{
+						"status": "Present",
+						"leave_type": None,
+						"leave_application": None,
+						"half_day_status": None,
+						"modify_half_day_status": 0,
+					},
+				)
+			else:
+				frappe.db.set_value("Attendance", row.name, "docstatus", 2)

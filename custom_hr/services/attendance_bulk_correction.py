@@ -230,6 +230,7 @@ def _correct_one_attendance(
 		new_doc.missing_checkout = 0
 		new_doc.late_entry_duration = ""
 		new_doc.early_exit_duration = ""
+		new_doc.flags.clear_missing_checkout = True
 
 	new_doc.insert()
 	new_doc.submit()

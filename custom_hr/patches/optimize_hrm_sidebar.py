@@ -1,15 +1,15 @@
 """Align HRM Desk Sidebar and Dock with the latest ERPNext v16 model.
 
 Top-level daily workflows sit directly below Home with Lucide icons, every collapsible
-Section Break starts closed with hierarchy indent, open_in_new_tab is off, and HRM mounts
-onto the Frappe HR Dock rail.
+Section Break starts closed with hierarchy indent, open_in_new_tab is off, and HRM ships
+as its own standalone Desk app (not mounted onto the Frappe HR Dock rail).
 """
 
 import frappe
 
 HEADER_ICON = "users-duotone"
 DOCK_ICON = "users-soft"
-DOCK_HOST = "hrms"
+DOCK_HOST = ""
 
 
 def _section(label: str, icon: str, *, keep_closed: int = 1) -> dict:
@@ -48,6 +48,7 @@ OPTIMIZED_LAYOUT = (
 	_link("Home", "Workspace", "HRM", child=0, icon="house"),
 	_link("Working Calendar", "Page", "leave-calendar", child=0, icon="calendar-days"),
 	_link("Attendance", "DocType", "Attendance", child=0, icon="calendar-check"),
+	_link("Perjalanan Dinas", "DocType", "Travel Request", child=0, icon="briefcase"),
 	_link("Galeri Absensi", "Page", "employee-attendance-gallery", child=0, icon="images"),
 	_link("Galeri Driver", "Page", "driver-position-gallery", child=0, icon="truck"),
 	_link("Outlet", "DocType", "Outlet", child=0, icon="store"),
@@ -55,6 +56,7 @@ OPTIMIZED_LAYOUT = (
 	_link("Overtime List", "DocType", "Overtime List", child=0, icon="clipboard-list"),
 	_section("Laporan", "sheet"),
 	_link("Laporan Attendance", "Report", "Laporan Attendance"),
+	_link("Rekap Perjalanan Dinas", "Report", "Rekap Perjalanan Dinas"),
 	_link("Laporan Lembur", "Report", "Laporan Lembur"),
 	_link("Perhitungan Lembur", "Report", "Perhitungan Lembur"),
 	_link("Rekap Gaji", "Report", "Rekap Gaji per Departemen"),
@@ -75,7 +77,12 @@ OPTIMIZED_LAYOUT = (
 	_link("Log Aktivitas", "DocType", "HRM User Activity Log"),
 )
 
-MANAGED_LINK_KEYS = {(row["link_type"], row["link_to"]) for row in OPTIMIZED_LAYOUT if row["type"] == "Link"}
+MANAGED_LINK_KEYS = {
+	(row["link_type"], row["link_to"]) for row in OPTIMIZED_LAYOUT if row["type"] == "Link"
+} | {
+	# Replace legacy custom Perjalanan Dinas sidebar link with native Travel Request.
+	("DocType", "Perjalanan Dinas"),
+}
 MANAGED_SECTIONS = {
 	"Absensi & Grooming",
 	"Absensi & Outlet",
@@ -145,7 +152,7 @@ def apply_optimized_layout(doc) -> bool:
 
 
 def ensure_hrm_dock() -> bool:
-	"""Ensure custom_hr ships a standard Dock entry mounted onto the Frappe HR rail."""
+	"""Ensure custom_hr ships a standalone standard Dock entry (separate from Frappe HR)."""
 	if not frappe.db.exists("DocType", "Dock"):
 		return False
 
@@ -165,7 +172,7 @@ def ensure_hrm_dock() -> bool:
 			(r.link_type, r.link_to, r.title, r.icon, int(r.hidden or 0))
 			for r in (doc.items or [])
 		]
-		if doc.standard == 1 and doc.mount_on == DOCK_HOST and current_sig == expected_sig:
+		if doc.standard == 1 and (doc.mount_on or "") == DOCK_HOST and current_sig == expected_sig:
 			return False
 		doc.app = "custom_hr"
 		doc.standard = 1

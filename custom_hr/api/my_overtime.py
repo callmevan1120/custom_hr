@@ -11,8 +11,7 @@ The employee always comes from the session, never from the payload.
 import frappe
 from frappe import _
 from frappe.utils import get_time, getdate, nowdate
-from hrms.api import get_current_employee
-
+from custom_hr.services.employee_outlet import get_current_employee
 from custom_hr.services.employee_scope import (
 	allowed_overtime_types,
 	employee_scope_info,

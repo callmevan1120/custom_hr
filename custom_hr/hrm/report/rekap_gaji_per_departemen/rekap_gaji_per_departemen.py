@@ -1,20 +1,25 @@
 # Copyright (c) 2026, callmevan1120 and contributors
 # For license information, please see license.txt
 
-"""Rekap biaya gaji per departemen dari Salary Slip submitted.
-
-Kolom komponen saat ini tetap: Basic, Tunjangan Tetap, Lembur (sesuai
-pilot pabrik/gudang); tambahkan komponen saat outlet menyusul.
-"""
+"""Rekap biaya gaji per departemen dari Salary Slip submitted."""
 
 import frappe
 from frappe import _
 from frappe.utils import flt, get_first_day, get_last_day, getdate
 
 COMPONENTS = {
-	"basic": "Basic",
-	"tunjangan": "Tunjangan Tetap",
-	"lembur": "Lembur",
+	"basic": ("Basic", "Gaji Pokok", "Gaji Harian", "Harian Proporsional"),
+	"tunjangan": (
+		"Tunjangan Tetap",
+		"Tunjangan Jabatan",
+		"Tunjangan Shift",
+		"Tunjangan Transport",
+		"Tunjangan Harian",
+		"Tunjangan Tempat Tinggal",
+		"Uang Makan",
+		"Resiko",
+	),
+	"lembur": ("Lembur", "Lembur Reguler", "Lembur Holiday", "Lembur Driver", "Upah Lembur"),
 }
 NO_DEPARTMENT = "(tanpa departemen)"
 
@@ -30,7 +35,7 @@ def execute(filters=None):
 		{"fieldname": "department", "label": _("Departemen"), "fieldtype": "Data", "width": 220},
 		{"fieldname": "employees", "label": _("Karyawan"), "fieldtype": "Int", "width": 90},
 		{"fieldname": "basic", "label": _("Pokok"), "fieldtype": "Currency", "options": "currency", "width": 130},
-		{"fieldname": "tunjangan", "label": _("Tunjangan Tetap"), "fieldtype": "Currency", "options": "currency", "width": 130},
+		{"fieldname": "tunjangan", "label": _("Tunjangan"), "fieldtype": "Currency", "options": "currency", "width": 130},
 		{"fieldname": "lembur", "label": _("Lembur"), "fieldtype": "Currency", "options": "currency", "width": 120},
 		{"fieldname": "gross", "label": _("Total Bruto"), "fieldtype": "Currency", "options": "currency", "width": 130},
 		{"fieldname": "deduction", "label": _("Potongan"), "fieldtype": "Currency", "options": "currency", "width": 120},
@@ -48,6 +53,7 @@ def execute(filters=None):
 	scope_cond = employee_scope_sql("e")
 	scope_clause = f"AND {scope_cond}" if scope_cond else ""
 
+	# Payroll periods run 26th..25th (same cutoff rule as Rekap BPJS & Rekap PPh 21), so filter by end_date.
 	slips = frappe.db.sql(
 		f"""
 		SELECT ss.name, ss.employee, ss.gross_pay, ss.total_deduction, ss.net_pay,
@@ -55,8 +61,7 @@ def execute(filters=None):
 		FROM `tabSalary Slip` ss
 		JOIN tabEmployee e ON e.name = ss.employee
 		WHERE ss.docstatus = 1
-			AND ss.start_date >= %(from_date)s
-			AND ss.end_date <= %(to_date)s
+			AND ss.end_date BETWEEN %(from_date)s AND %(to_date)s
 			{company_condition}
 			{scope_clause}
 		""",
@@ -66,6 +71,7 @@ def execute(filters=None):
 	if not slips:
 		return columns, [], None, None, []
 
+	all_components = tuple(comp for names in COMPONENTS.values() for comp in names)
 	earnings = frappe.db.sql(
 		"""
 		SELECT sd.parent, sd.salary_component, SUM(sd.amount) AS amount
@@ -77,7 +83,7 @@ def execute(filters=None):
 		""",
 		{
 			"parents": tuple(slip.name for slip in slips),
-			"components": tuple(COMPONENTS.values()),
+			"components": all_components,
 		},
 		as_dict=True,
 	)
@@ -94,8 +100,8 @@ def execute(filters=None):
 		)
 		bucket["employees"] += 1
 		slip_earnings = earn_map.get(slip.name, {})
-		for field, component in COMPONENTS.items():
-			bucket[field] += slip_earnings.get(component, 0)
+		for field, comp_names in COMPONENTS.items():
+			bucket[field] += sum(slip_earnings.get(comp, 0.0) for comp in comp_names)
 		bucket["gross"] += flt(slip.gross_pay)
 		bucket["deduction"] += flt(slip.total_deduction)
 		bucket["net"] += flt(slip.net_pay)

@@ -260,6 +260,37 @@ def validate_overtime_type(doc, method=None) -> None:
 		)
 
 
+AUTO_OVERTIME_FORMULAS = ("upah_lembur", "upah_lembur_reguler", "upah_lembur_holiday")
+
+
+def _employee_auto_paid_overtime(employee: str, to_date, overtime_types) -> bool:
+	"""True when Salary Slip already computes overtime automatically (blocks duplicate Additional Salary)."""
+	ssa = frappe.get_all(
+		"Salary Structure Assignment",
+		filters={"employee": employee, "docstatus": 1, "from_date": ["<=", to_date]},
+		fields=["salary_structure"],
+		order_by="from_date desc, creation desc",
+		limit=1,
+		ignore_permissions=True,
+	)
+	if ssa:
+		formulas = frappe.get_all(
+			"Salary Detail",
+			filters={"parent": ssa[0].salary_structure, "parenttype": "Salary Structure", "parentfield": "earnings"},
+			pluck="formula",
+			ignore_permissions=True,
+		)
+		if any(any(tok in (f or "") for tok in AUTO_OVERTIME_FORMULAS) for f in formulas):
+			return True
+	for ot_name in overtime_types or ():
+		if not ot_name:
+			continue
+		ot = frappe.get_cached_doc("Overtime Type", ot_name)
+		if ot.overtime_calculation_method == "Fixed Hourly Rate" and flt(ot.hourly_rate) > 0:
+			return True
+	return False
+
+
 def collect_month(bulan=None):
 	"""Satu baris per karyawan: jam lembur terutang + rincian upahnya."""
 	settings = frappe.get_cached_doc("Payroll Settings")
@@ -271,6 +302,7 @@ def collect_month(bulan=None):
 		"to_date": to_date,
 		"rows": [],
 		"overtime_salary_component": settings.overtime_salary_component,
+		"overtime_types_by_employee": {},
 	}
 	paid = paid_overtime(from_date, to_date)
 	if not paid:
@@ -283,17 +315,20 @@ def collect_month(bulan=None):
 		if base is None:
 			continue
 		entry = per_employee.setdefault(
-			employee, {"wage_base": base, "hours": 0.0, "amount": 0.0, "days": 0}
+			employee, {"wage_base": base, "hours": 0.0, "amount": 0.0, "days": 0, "overtime_types": set()}
 		)
 		entry["wage_base"] = base
 		entry["hours"] += hours
 		entry["amount"] += tiered_amount(hours, base / divisor)
 		entry["days"] += 1
+		if row.get("overtime_type"):
+			entry["overtime_types"].add(row.overtime_type)
 
 	for employee, entry in sorted(per_employee.items()):
 		info = frappe.db.get_value(
 			"Employee", employee, ["employee_name", "department"], as_dict=True
 		)
+		result["overtime_types_by_employee"][employee] = sorted(entry["overtime_types"])
 		result["rows"].append(
 			{
 				"employee": employee,
@@ -318,16 +353,20 @@ def preview_overtime_pay(bulan=None):
 @frappe.whitelist()
 def generate_overtime_salary(bulan=None):
 	"""Draft Additional Salary per karyawan; draft lama bulan yang sama
-	diganti, yang sudah submitted dilewati."""
+	diganti, yang sudah submitted atau sudah otomatis dibayar di Salary Slip dilewati."""
 	_require_hr()
 	result = collect_month(bulan)
 	component = result["overtime_salary_component"]
 	if not component:
 		frappe.throw(_("Set komponen upah lembur di Payroll Settings (tab HRM)"))
 
-	created, skipped = [], []
+	types_by_emp = result.get("overtime_types_by_employee") or {}
+	created, skipped, auto_paid_skipped = [], [], []
 	for row in result["rows"]:
 		if row["amount"] <= 0:
+			continue
+		if _employee_auto_paid_overtime(row["employee"], result["to_date"], types_by_emp.get(row["employee"])):
+			auto_paid_skipped.append(row["employee_name"])
 			continue
 		period = {
 			"employee": row["employee"],
@@ -354,4 +393,4 @@ def generate_overtime_salary(bulan=None):
 		doc.insert(ignore_permissions=True)
 		created.append(doc.name)
 
-	return {"created": created, "skipped": skipped}
+	return {"created": created, "skipped": skipped, "auto_paid_skipped": auto_paid_skipped}

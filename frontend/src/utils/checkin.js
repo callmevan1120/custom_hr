@@ -57,6 +57,7 @@ export class CheckinSubmission {
 					channel: value.channel, uncertain: true,
 					expected_checkin: typeof value.expected_checkin === "string" ? value.expected_checkin : null,
 					work_date: /^\d{4}-\d{2}-\d{2}$/.test(value.work_date) ? value.work_date : null,
+					shift: typeof value.shift === "string" && value.shift ? value.shift : null,
 				}
 			}
 		} catch {
@@ -69,13 +70,32 @@ export class CheckinSubmission {
 		catch { throw new Error("Browser session storage is unavailable. Allow storage or use a supported browser before submitting attendance.") }
 	}
 
-	begin(logType, channel, { checkin = null, workDate = null } = {}) {
+	begin(logType, channel, { checkin = null, workDate = null, shift = null } = {}) {
 		if (this.pending) return this.pending
 		if (!["IN", "OUT"].includes(logType) || !["standard", "face"].includes(channel)) throw new Error("Invalid check-in action.")
-		const pending = { employee: this.employee, log_type: logType, channel, request_id: requestUUID(this.crypto), uncertain: false, expected_checkin: logType === "OUT" ? checkin : null, work_date: workDate }
+		const pending = {
+			employee: this.employee, log_type: logType, channel, request_id: requestUUID(this.crypto),
+			uncertain: false, expected_checkin: logType === "OUT" ? checkin : null, work_date: workDate,
+			shift: logType === "IN" && typeof shift === "string" && shift ? shift : null,
+		}
 		this.save(pending)
 		this.pending = pending
 		return pending
+	}
+
+	discardIfStale(context) {
+		if (this.busy || !this.pending?.uncertain || !validContext(context, this.employee)) return false
+		const staleIn = this.pending.log_type === "IN" && (
+			context.next_action !== "IN" ||
+			(this.pending.work_date && context.shift_work_date && this.pending.work_date !== context.shift_work_date)
+		)
+		const staleOut = this.pending.log_type === "OUT" && (
+			context.next_action !== "OUT" ||
+			(this.pending.expected_checkin && context.paired_checkin !== this.pending.expected_checkin)
+		)
+		if (!staleIn && !staleOut) return false
+		this.clear()
+		return true
 	}
 
 	clear() {

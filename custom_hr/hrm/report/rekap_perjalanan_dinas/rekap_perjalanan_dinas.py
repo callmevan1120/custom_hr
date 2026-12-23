@@ -18,7 +18,7 @@ def execute(filters=None):
 
 def get_columns():
 	return [
-		{"fieldname": "perjalanan_dinas", "label": _("No. Dokumen"), "fieldtype": "Link", "options": "Perjalanan Dinas", "width": 165},
+		{"fieldname": "travel_request", "label": _("No. Dokumen"), "fieldtype": "Link", "options": "Travel Request", "width": 165},
 		{"fieldname": "company", "label": _("Company"), "fieldtype": "Link", "options": "Company", "width": 140},
 		{"fieldname": "employee", "label": _("Employee"), "fieldtype": "Link", "options": "Employee", "width": 120},
 		{"fieldname": "employee_name", "label": _("Nama Karyawan"), "fieldtype": "Data", "width": 160},
@@ -36,47 +36,93 @@ def get_columns():
 
 
 def get_data(filters):
-	conditions = ["pd.docstatus = 1"]
+	if not (
+		frappe.db.table_exists("Travel Request")
+		and frappe.db.has_column("Travel Request", "from_date")
+		and frappe.db.has_column("Travel Request", "to_date")
+	):
+		return []
+
+	conditions = ["1 = 1"]
 	params = []
 	if filters.get("company"):
-		conditions.append("pd.company = %s")
+		conditions.append("t.company = %s")
 		params.append(filters.company)
 	if filters.get("from_date"):
-		conditions.append("pd.to_date >= %s")
+		conditions.append("t.to_date >= %s")
 		params.append(getdate(filters.from_date))
 	if filters.get("to_date"):
-		conditions.append("pd.from_date <= %s")
+		conditions.append("t.from_date <= %s")
 		params.append(getdate(filters.to_date))
 	if filters.get("employee"):
-		conditions.append("pde.employee = %s")
+		conditions.append("t.employee = %s")
 		params.append(filters.employee)
 	if filters.get("outlet"):
-		conditions.append("pde.outlet = %s")
+		conditions.append("t.outlet = %s")
 		params.append(filters.outlet)
-	if filters.get("perjalanan_dinas"):
-		conditions.append("pd.name = %s")
-		params.append(filters.perjalanan_dinas)
+	trip_filter = filters.get("travel_request") or filters.get("perjalanan_dinas")
+	if trip_filter:
+		conditions.append("t.travel_request = %s")
+		params.append(trip_filter)
 
 	where_clause = " AND ".join(conditions)
 	rows = frappe.db.sql(
 		f"""
 		SELECT
-			pd.name AS perjalanan_dinas,
-			pd.company,
-			pde.employee,
-			pde.employee_name,
-			pde.department,
-			pde.outlet,
-			pd.from_date,
-			pd.to_date,
-			pd.total_days,
-			pd.destination,
-			pd.purpose
-		FROM `tabPerjalanan Dinas` pd
-		INNER JOIN `tabPerjalanan Dinas Employee` pde
-			ON pde.parent = pd.name AND pde.parenttype = 'Perjalanan Dinas'
+			t.travel_request,
+			t.company,
+			t.employee,
+			t.employee_name,
+			t.department,
+			t.outlet,
+			t.from_date,
+			t.to_date,
+			t.total_days,
+			t.destination,
+			t.purpose
+		FROM (
+			SELECT
+				tr.name AS travel_request,
+				tr.company,
+				tr.employee,
+				COALESCE(NULLIF(tr.employee_name, ''), emp.employee_name) AS employee_name,
+				emp.department,
+				emp.outlet,
+				tr.from_date,
+				tr.to_date,
+				tr.total_days,
+				tr.destination,
+				COALESCE(NULLIF(tr.description, ''), NULLIF(tr.purpose_of_travel, ''), '') AS purpose,
+				0 AS sort_idx
+			FROM `tabTravel Request` tr
+			LEFT JOIN `tabEmployee` emp ON emp.name = tr.employee
+			WHERE tr.docstatus = 1
+				AND tr.from_date IS NOT NULL
+				AND tr.to_date IS NOT NULL
+			UNION ALL
+			SELECT
+				tr.name AS travel_request,
+				tr.company,
+				pde.employee,
+				COALESCE(NULLIF(pde.employee_name, ''), emp.employee_name) AS employee_name,
+				COALESCE(NULLIF(pde.department, ''), emp.department) AS department,
+				COALESCE(NULLIF(pde.outlet, ''), emp.outlet) AS outlet,
+				tr.from_date,
+				tr.to_date,
+				tr.total_days,
+				tr.destination,
+				COALESCE(NULLIF(tr.description, ''), NULLIF(tr.purpose_of_travel, ''), '') AS purpose,
+				pde.idx AS sort_idx
+			FROM `tabTravel Request` tr
+			INNER JOIN `tabPerjalanan Dinas Employee` pde
+				ON pde.parent = tr.name AND pde.parenttype = 'Travel Request'
+			LEFT JOIN `tabEmployee` emp ON emp.name = pde.employee
+			WHERE tr.docstatus = 1
+				AND tr.from_date IS NOT NULL
+				AND tr.to_date IS NOT NULL
+		) t
 		WHERE {where_clause}
-		ORDER BY pd.from_date DESC, pd.name DESC, pde.idx ASC
+		ORDER BY t.from_date DESC, t.travel_request DESC, t.sort_idx ASC
 		""",
 		tuple(params),
 		as_dict=True,
@@ -94,7 +140,7 @@ def get_data(filters):
 			employee,
 			log_type,
 			COALESCE(shift_work_date, DATE(time)) AS work_date,
-			perjalanan_dinas
+			travel_request
 		FROM `tabEmployee Checkin`
 		WHERE employee IN %s
 			AND DATE(time) BETWEEN DATE_SUB(%s, INTERVAL 1 DAY) AND DATE_ADD(%s, INTERVAL 1 DAY)
@@ -105,7 +151,7 @@ def get_data(filters):
 
 	attendances = frappe.db.sql(
 		"""
-		SELECT employee, attendance_date, status, perjalanan_dinas
+		SELECT employee, attendance_date, status, travel_request
 		FROM `tabAttendance`
 		WHERE docstatus = 1
 			AND employee IN %s
@@ -122,7 +168,7 @@ def get_data(filters):
 		matching_logs = [
 			c for c in checkins
 			if c.employee == row.employee
-			and (c.perjalanan_dinas == row.perjalanan_dinas or (c.work_date and start <= getdate(c.work_date) <= end))
+			and (c.travel_request == row.travel_request or (c.work_date and start <= getdate(c.work_date) <= end))
 		]
 		row.checkin_count = sum(1 for c in matching_logs if c.log_type == "IN")
 		row.checkout_count = sum(1 for c in matching_logs if c.log_type == "OUT")
@@ -136,7 +182,7 @@ def get_data(filters):
 
 
 def get_summary(data):
-	trips = {row.perjalanan_dinas for row in data}
+	trips = {row.travel_request for row in data}
 	employees = {row.employee for row in data}
 	total_days = sum(int(row.total_days or 0) for row in data)
 	return [

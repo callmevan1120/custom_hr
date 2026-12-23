@@ -88,8 +88,16 @@ class CustomShiftType(BaseShiftType):
 		)
 		first = logs[0]
 		work_day = first.get("shift_start") or first.get("time")
-		trip = next((row.get("perjalanan_dinas") for row in logs if row.get("perjalanan_dinas")), None) or active_business_trip(
-			first.get("employee"), getdate(work_day) if work_day else None
+		trip = (
+			next(
+				(
+					row.get("travel_request") or row.get("perjalanan_dinas")
+					for row in logs
+					if row.get("travel_request") or row.get("perjalanan_dinas")
+				),
+				None,
+			)
+			or active_business_trip(first.get("employee"), getdate(work_day) if work_day else None)
 		)
 		if trip:
 			late_entry = False

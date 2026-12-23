@@ -11,7 +11,10 @@
 
 				<div class="flex flex-col gap-4 p-4">
 					<p v-if="loading" class="text-sm text-gray-500 text-center py-10">{{ __("Loading...") }}</p>
-					<p v-else-if="loadError" class="text-sm text-red-600" role="alert">{{ loadError }}</p>
+					<div v-else-if="loadError" class="bg-white rounded-lg p-4 shadow-sm flex flex-col gap-3">
+						<p class="text-sm text-red-600" role="alert">{{ loadError }}</p>
+						<Button variant="outline" class="w-full py-4" @click="load">{{ __("Try Again") }}</Button>
+					</div>
 
 					<!-- Before checking in -->
 					<div v-else-if="view === 'needs_checkin'" class="bg-white rounded-lg p-6 shadow-sm flex flex-col items-center text-center gap-3">
@@ -177,7 +180,10 @@ async function send() {
 		await load()
 	} catch (err) {
 		error.value = message(err)
-		await load() // a refused duplicate shows today's real state
+		// Only reload when the server rejected a duplicate; keep captured photos ready for retry on transient failures.
+		if (/sudah dikirim|already sent|duplicate/i.test(error.value)) {
+			await load()
+		}
 	} finally {
 		sending.value = false
 	}

@@ -10,10 +10,28 @@ from frappe.utils import date_diff, formatdate, getdate
 
 
 class PerjalananDinas(Document):
+	# Cancelling/deleting unlinks read-only references without cascade-cancelling Attendance.
+	ignore_linked_doctypes = ("Attendance", "Employee Checkin")
+
 	def validate(self):
 		self._validate_dates()
 		self._validate_employees()
 		self._validate_no_overlap()
+
+	def on_cancel(self):
+		self._unlink_references()
+
+	def on_trash(self):
+		self._unlink_references()
+
+	def _unlink_references(self):
+		for doctype in ("Attendance", "Employee Checkin"):
+			if not frappe.db.has_column(doctype, "perjalanan_dinas"):
+				continue
+			table = frappe.qb.DocType(doctype)
+			frappe.qb.update(table).set(table.perjalanan_dinas, None).where(
+				table.perjalanan_dinas == self.name
+			).run()
 
 	def _validate_dates(self):
 		if not self.from_date or not self.to_date:

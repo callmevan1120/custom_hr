@@ -82,6 +82,40 @@ class TestMobileApprovalDetails(unittest.TestCase):
 		native = dict(leave_approver=None, leave_approver_name=None, department_approvers=[], is_mandatory=1)
 		self.assertEqual(self.run_details(native, outlet_approver=None), native)
 
+	def test_department_employee_without_department_read_perm_still_loads_leave_and_expense_approvers(self):
+		emp = frappe.db.sql(
+			"""
+			SELECT e.name, e.user_id, e.department
+			FROM `tabEmployee` e
+			WHERE e.status = 'Active' AND IFNULL(e.user_id, '') != '' AND IFNULL(e.department, '') != ''
+				AND NOT EXISTS (
+					SELECT 1 FROM `tabHas Role` hr
+					WHERE hr.parent = e.user_id AND hr.role IN ('System Manager', 'HR Manager', 'HR User')
+				)
+			LIMIT 1
+			""",
+			as_dict=True,
+		)
+		if not emp:
+			return
+		other = frappe.get_all("Employee", filters={"name": ["!=", emp[0].name], "status": "Active"}, pluck="name", limit=1)
+		prev_user = frappe.session.user
+		try:
+			frappe.set_user(emp[0].user_id)
+			leave_details = svc.get_leave_approval_details(emp[0].name)
+			expense_details = svc.get_expense_approval_details(emp[0].name)
+			self.assertIn("department_approvers", leave_details)
+			self.assertIn("department_approvers", expense_details)
+			self.assertEqual(frappe.local.message_log, [])
+			if other:
+				with self.assertRaises(frappe.PermissionError):
+					svc.get_leave_approval_details(other[0])
+				with self.assertRaises(frappe.PermissionError):
+					svc.get_expense_approval_details(other[0])
+		finally:
+			frappe.set_user(prev_user)
+			frappe.clear_messages()
+
 
 class TestSubmitToApprover(unittest.TestCase):
 	"""Saving a new leave is enough: it goes to the approver without the extra 'Ajukan' click."""

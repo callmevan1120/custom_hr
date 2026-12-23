@@ -104,3 +104,29 @@ class TestOvertimeRate(unittest.TestCase):
 		):
 			svc.validate_overtime_type(doc)
 		ok_msg.assert_not_called()
+
+	def test_generate_overtime_salary_skips_auto_paid_employees_to_prevent_double_pay(self):
+		fake_month = {
+			"from_date": date(2026, 10, 1),
+			"to_date": date(2026, 10, 31),
+			"overtime_salary_component": "Lembur",
+			"overtime_types_by_employee": {"EMP-AUTO": ["Lembur PH"], "EMP-MANUAL": ["Lembur"]},
+			"rows": [
+				{"employee": "EMP-AUTO", "employee_name": "Budi", "amount": 50000},
+				{"employee": "EMP-MANUAL", "employee_name": "Sari", "amount": 40000},
+			],
+		}
+		fake_add = frappe._dict(name="HR-ADS-NEW")
+		fake_add.insert = lambda ignore_permissions=False: None
+		with (
+			patch.object(svc, "_require_hr"),
+			patch.object(svc, "collect_month", return_value=fake_month),
+			patch.object(svc, "_employee_auto_paid_overtime", side_effect=lambda emp, _to, _ots: emp == "EMP-AUTO"),
+			patch("frappe.db.exists", return_value=False),
+			patch("frappe.get_all", return_value=[]),
+			patch("frappe.new_doc", return_value=fake_add),
+		):
+			out = svc.generate_overtime_salary("2026-10-01")
+		self.assertEqual(out["created"], ["HR-ADS-NEW"])
+		self.assertEqual(out["auto_paid_skipped"], ["Budi"])
+		self.assertEqual(fake_add.employee, "EMP-MANUAL")

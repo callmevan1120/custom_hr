@@ -23,7 +23,8 @@ def _sample_rows():
 			status="Present",
 			leave_type=None,
 			leave_application=None,
-			perjalanan_dinas="PD-2026-12-0001",
+			travel_request="HR-TRQ-2026-0001",
+			perjalanan_dinas=None,
 			grooming_check="GRM-EMP-001-2026-12-01",
 			grooming_status="Sesuai",
 			nail_review_status="Tidak Sesuai",
@@ -167,7 +168,7 @@ class TestLaporanAttendance(unittest.TestCase):
 				"shift",
 				"status",
 				"leave_type",
-				"perjalanan_dinas",
+				"travel_request",
 				"leave_application",
 				"grooming_status",
 				"nail_review_status",
@@ -177,7 +178,7 @@ class TestLaporanAttendance(unittest.TestCase):
 		)
 		self.assertEqual(len(data), 5)
 		self.assertEqual(data[0].attendance, "HR-ATT-0001")
-		self.assertEqual(data[0].perjalanan_dinas, "PD-2026-12-0001")
+		self.assertEqual(data[0].travel_request, "HR-TRQ-2026-0001")
 		self.assertEqual(data[0].grooming_status, "Sesuai")
 		self.assertEqual(data[0].nail_review_status, "Tidak Sesuai")
 		self.assertEqual(data[0].grooming_note, "Kuku: Panjang")
@@ -199,6 +200,7 @@ class TestLaporanAttendance(unittest.TestCase):
 				status="Present",
 				leave_type=None,
 				leave_application=None,
+				travel_request=None,
 				perjalanan_dinas=None,
 			),
 			frappe._dict(
@@ -213,20 +215,23 @@ class TestLaporanAttendance(unittest.TestCase):
 				status="Present",
 				leave_type=None,
 				leave_application=None,
+				travel_request=None,
 				perjalanan_dinas=None,
 			),
 		]
-		trips = [
+		tr_trips = [
 			frappe._dict(
 				employee="EMP-010",
-				perjalanan_dinas="PD-2026-12-0099",
+				trip_name="HR-TRQ-2026-0099",
 				from_date=datetime.date(2026, 12, 4),
 				to_date=datetime.date(2026, 12, 5),
 			)
 		]
 
-		with patch.object(frappe.db, "sql", side_effect=[raw_rows, trips, []]), patch.object(
-			frappe.db, "exists", return_value=True
+		with (
+			patch.object(frappe.db, "sql", side_effect=[raw_rows, tr_trips, [], []]),
+			patch.object(frappe.db, "exists", return_value=True),
+			patch.object(frappe.db, "has_column", return_value=True),
 		):
 			filtered = report._fetch_attendance_rows(
 				frappe._dict(
@@ -238,7 +243,7 @@ class TestLaporanAttendance(unittest.TestCase):
 
 		self.assertEqual(len(filtered), 1)
 		self.assertEqual(filtered[0].attendance, "HR-ATT-10")
-		self.assertEqual(filtered[0].perjalanan_dinas, "PD-2026-12-0099")
+		self.assertEqual(filtered[0].travel_request, "HR-TRQ-2026-0099")
 
 	def test_grooming_attachment_and_filter(self):
 		raw_rows = [

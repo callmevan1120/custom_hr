@@ -26,22 +26,41 @@ def _default_payroll_date(today: date | None = None) -> date:
 
 
 def _scheduled_returns(advance_names: list[str]) -> dict[str, float]:
-	"""Submitted Additional Salary amounts already linked to each Employee Advance."""
+	"""Submitted Additional Salary amounts linked to each Employee Advance not yet posted into return_amount."""
 	if not advance_names:
 		return {}
-	rows = frappe.get_all(
-		"Additional Salary",
-		filters={
-			"docstatus": 1,
-			"ref_doctype": "Employee Advance",
-			"ref_docname": ["in", advance_names],
-		},
-		fields=["ref_docname", "amount"],
+	rows = frappe.db.sql(
+		"""
+		SELECT add_sal.ref_docname, COALESCE(SUM(add_sal.amount), 0) AS amount
+		FROM `tabAdditional Salary` add_sal
+		WHERE add_sal.docstatus = 1
+			AND add_sal.ref_doctype = 'Employee Advance'
+			AND add_sal.ref_docname IN %(names)s
+			AND NOT EXISTS (
+				SELECT 1
+				FROM `tabSalary Detail` sd
+				INNER JOIN `tabSalary Slip` ss ON ss.name = sd.parent
+				WHERE sd.parenttype = 'Salary Slip'
+					AND sd.additional_salary = add_sal.name
+					AND ss.docstatus = 1
+					AND COALESCE(ss.journal_entry, '') != ''
+			)
+		GROUP BY add_sal.ref_docname
+		""",
+		{"names": tuple(advance_names)},
+		as_dict=True,
 	)
-	totals: dict[str, float] = {}
-	for row in rows:
-		totals[row.ref_docname] = flt(totals.get(row.ref_docname, 0) + flt(row.amount), 2)
-	return totals
+	return {row.ref_docname: flt(row.amount, 2) for row in rows}
+
+
+def _remaining_balance(adv, scheduled_amount: float) -> float:
+	return flt(
+		flt(adv.get("paid_amount"))
+		- flt(adv.get("claimed_amount"))
+		- flt(adv.get("return_amount"))
+		- flt(scheduled_amount),
+		2,
+	)
 
 
 def eligible_advances(rows: list | None = None, scheduled: dict[str, float] | None = None) -> list[dict]:
@@ -64,6 +83,7 @@ def eligible_advances(rows: list | None = None, scheduled: dict[str, float] | No
 				"advance_account",
 				"paid_amount",
 				"claimed_amount",
+				"return_amount",
 			],
 			order_by="company asc, posting_date asc, employee_name asc",
 		)
@@ -73,7 +93,7 @@ def eligible_advances(rows: list | None = None, scheduled: dict[str, float] | No
 	eligible = []
 	for row in rows:
 		sched = flt(scheduled.get(row.name), 2)
-		remaining = flt(flt(row.paid_amount) - flt(row.claimed_amount) - sched, 2)
+		remaining = _remaining_balance(row, sched)
 		if remaining <= 0:
 			continue
 		eligible.append(
@@ -87,6 +107,7 @@ def eligible_advances(rows: list | None = None, scheduled: dict[str, float] | No
 				"advance_account": row.get("advance_account"),
 				"paid_amount": flt(row.paid_amount, 2),
 				"claimed_amount": flt(row.claimed_amount, 2),
+				"return_amount": flt(row.get("return_amount"), 2),
 				"scheduled_amount": sched,
 				"remaining_amount": remaining,
 			}
@@ -183,7 +204,7 @@ def bulk_deduct_from_salary(advances: str | list, salary_component: str, payroll
 			adv = frappe.get_doc("Employee Advance", adv_name)
 			if adv.docstatus != 1 or not adv.repay_unclaimed_amount_from_salary:
 				frappe.throw(_("{0} belum berstatus Paid dengan Repay Unclaimed Amount from Salary.").format(adv_name))
-			remaining = flt(flt(adv.paid_amount) - flt(adv.claimed_amount) - flt(scheduled.get(adv_name)), 2)
+			remaining = _remaining_balance(adv, flt(scheduled.get(adv_name)))
 			if remaining <= 0:
 				frappe.throw(_("{0} sudah tidak memiliki sisa yang belum dijadwalkan.").format(adv_name))
 

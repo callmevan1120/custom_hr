@@ -85,6 +85,7 @@ doctype_js = {
 	"Salary Structure Assignment": ["public/js/salary_structure_assignment.js", "public/js/payroll_scope.js"],
 	"Shift Location": "public/js/shift_location.js",
 	"Shift Request": "public/js/shift_request.js",
+	"Travel Request": "public/js/travel_request.js",
 }
 
 doctype_list_js = {
@@ -143,12 +144,14 @@ override_doctype_class = {
 	"Salary Structure Assignment": "custom_hr.overrides.payroll.CustomSalaryStructureAssignment",
 	"Bulk Salary Structure Assignment": "custom_hr.overrides.payroll.CustomBulkSalaryStructureAssignment",
 	"Payroll Entry": "custom_hr.overrides.payroll.CustomPayrollEntry",
+	"Travel Request": "custom_hr.overrides.travel_request.CustomTravelRequest",
 }
 
 override_whitelisted_methods = {
 	"frappe.desk.query_report.run": "custom_hr.services.payroll_access.scoped_query_report_run",
 	"hrms.hr.doctype.leave_application.leave_application.get_leave_approver": "custom_hr.services.leave_approver.get_leave_approver",
 	"hrms.api.get_leave_approval_details": "custom_hr.services.leave_approver.get_leave_approval_details",
+	"hrms.api.get_expense_approval_details": "custom_hr.services.leave_approver.get_expense_approval_details",
 	"hrms.api.get_current_employee_info": "custom_hr.services.employee_outlet.get_current_employee_info",
 	"hrms.payroll.doctype.payroll_entry.payroll_entry.employee_query": "custom_hr.overrides.payroll.payroll_entry_employee_query",
 }
@@ -310,6 +313,29 @@ fixtures = [
 					"Bulk Salary Structure Assignment-company-fetch_from",
 					"Bulk Salary Structure Assignment-company-read_only",
 					"Leave Application-description-reqd",
+					"Travel Request-travel_type-default",
+					"Travel Request-travel_type-in_list_view",
+					"Travel Request-purpose_of_travel-reqd",
+					"Travel Request-purpose_of_travel-in_list_view",
+					"Travel Request-employee_details-collapsible",
+					"Travel Request-section_break_4-collapsible",
+					"Travel Request-section_break_4-label",
+					"Travel Request-description-label",
+					"Travel Request-travel_itinerary-collapsible",
+					"Travel Request-costing_details-collapsible",
+					"Travel Request-details_of_sponsor-hidden",
+					"Travel Request-cell_number-hidden",
+					"Travel Request-prefered_email-hidden",
+					"Travel Request-date_of_birth-hidden",
+					"Travel Request-personal_id_type-hidden",
+					"Travel Request-personal_id_number-hidden",
+					"Travel Request-passport_number-hidden",
+					"Travel Request-event_details-hidden",
+					"Travel Request-name_of_organizer-hidden",
+					"Travel Request-address_of_organizer-hidden",
+					"Travel Request-other_details-hidden",
+					"Attendance-perjalanan_dinas-hidden",
+					"Employee Checkin-perjalanan_dinas-hidden",
 				],
 			]
 		],
@@ -461,6 +487,13 @@ fixtures = [
 					"Leave Type-hanya_department",
 					"Employee Checkin-perjalanan_dinas",
 					"Attendance-perjalanan_dinas",
+					"Employee Checkin-travel_request",
+					"Attendance-travel_request",
+					"Travel Request-from_date",
+					"Travel Request-to_date",
+					"Travel Request-total_days",
+					"Travel Request-destination",
+					"Travel Request-additional_employees",
 					"Attendance-grooming_check",
 					"Attendance-grooming_review_status",
 					"Attendance-nail_review_status",
@@ -488,6 +521,6 @@ fixtures = [
 	{"doctype": "Salary Component", "filters": [["name", "in", ["Lembur", "Tunjangan Tetap"]]]},
 	{
 		"doctype": "Custom DocPerm",
-		"filters": [["parent", "in", ["Overtime Type", "Employee", "Shift Type"]]],
+		"filters": [["parent", "in", ["Overtime Type", "Employee", "Shift Type", "Travel Request"]]],
 	},
 ]

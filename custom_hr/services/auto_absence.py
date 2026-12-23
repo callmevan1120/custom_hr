@@ -42,7 +42,7 @@ def _each_day(start, end):
 
 
 def covered_dates(employee: str, start: date, end: date) -> set[date]:
-	"""Days with attendance (an Absent HR cancelled included), a check-in, approved leave or a Shift Assignment."""
+	"""Days with attendance (an Absent HR cancelled included), a check-in, approved leave, business trip, or Shift Assignment."""
 	covered = set()
 	for row in frappe.get_all(
 		"Attendance",
@@ -73,6 +73,49 @@ def covered_dates(employee: str, start: date, end: date) -> set[date]:
 	):
 		# native auto attendance owns days with a manual shift
 		covered.update(_each_day(max(getdate(row.start_date), start), min(getdate(row.end_date or end), end)))
+	if (
+		frappe.db.exists("DocType", "Travel Request")
+		and frappe.db.has_column("Travel Request", "from_date")
+		and frappe.db.has_column("Travel Request", "to_date")
+	):
+		for row in frappe.db.sql(
+			"""
+			SELECT tr.from_date, tr.to_date
+			FROM `tabTravel Request` tr
+			WHERE tr.docstatus = 1
+				AND tr.from_date <= %(end)s
+				AND tr.to_date >= %(start)s
+				AND (
+					tr.employee = %(employee)s
+					OR EXISTS (
+						SELECT 1
+						FROM `tabPerjalanan Dinas Employee` pde
+						WHERE pde.parent = tr.name
+							AND pde.parenttype = 'Travel Request'
+							AND pde.employee = %(employee)s
+					)
+				)
+			""",
+			{"employee": employee, "start": start, "end": end},
+			as_dict=True,
+		):
+			covered.update(_each_day(max(getdate(row.from_date), start), min(getdate(row.to_date), end)))
+	if frappe.db.exists("DocType", "Perjalanan Dinas"):
+		for row in frappe.db.sql(
+			"""
+			SELECT pd.from_date, pd.to_date
+			FROM `tabPerjalanan Dinas` pd
+			INNER JOIN `tabPerjalanan Dinas Employee` pde
+				ON pde.parent = pd.name AND pde.parenttype = 'Perjalanan Dinas'
+			WHERE pd.docstatus = 1
+				AND pde.employee = %(employee)s
+				AND pd.from_date <= %(end)s
+				AND pd.to_date >= %(start)s
+			""",
+			{"employee": employee, "start": start, "end": end},
+			as_dict=True,
+		):
+			covered.update(_each_day(max(getdate(row.from_date), start), min(getdate(row.to_date), end)))
 	return covered
 
 
@@ -111,7 +154,8 @@ def mark_department_absences(until: date | None = None) -> int:
 			continue
 		# shortcut: uses the employee's current Department; a mid-period transfer is judged by today's Department
 		for employee in frappe.get_all(
-			"Employee", filters={"department": department.name, "status": "Active"},
+			"Employee",
+			filters={"department": department.name, "status": "Active", "outlet": ["is", "not set"]},
 			fields=["name", "company", "date_of_joining", "relieving_date"],
 		):
 			start = max(first_full_day(department.auto_shift_effective_from), getdate(employee.date_of_joining or "1900-01-01"))

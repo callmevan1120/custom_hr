@@ -35,10 +35,10 @@ frappe.query_reports["Rekap Perjalanan Dinas"] = {
 			options: "Outlet",
 		},
 		{
-			fieldname: "perjalanan_dinas",
-			label: __("Perjalanan Dinas"),
+			fieldname: "travel_request",
+			label: __("Travel Request"),
 			fieldtype: "Link",
-			options: "Perjalanan Dinas",
+			options: "Travel Request",
 		},
 	],
 };

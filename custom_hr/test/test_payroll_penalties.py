@@ -23,9 +23,16 @@ JOBS = [
 RATES = frappe._dict(attendance_penalty_rates=[DEFAULT, JURI], shift_allowances=SHIFTS, daily_rates=DAILY, designation_allowances=JOBS)
 
 
-def day(late=0, early=0, missing=0, status="Present", shift=None, leave_type=None):
+def day(late=0, early=0, missing=0, status="Present", shift=None, leave_type=None, working_hours=0, half_day_status=None):
 	return frappe._dict(
-		status=status, late_entry=late, early_exit=early, missing_checkout=missing, shift=shift, leave_type=leave_type
+		status=status,
+		late_entry=late,
+		early_exit=early,
+		missing_checkout=missing,
+		shift=shift,
+		leave_type=leave_type,
+		working_hours=working_hours,
+		half_day_status=half_day_status,
 	)
 
 
@@ -124,10 +131,36 @@ class TestPayrollPenalties(unittest.TestCase):
 		self.assertEqual(svc.rate_for([JURI], "Outlet A"), {})
 		self.assertEqual(svc.rate_for([], "JURI"), {})
 
-	def test_worked_days_count_a_half_day_as_half(self):
+	def test_worked_days_prorate_half_day_by_working_hours_over_8(self):
 		doc = slip()
-		self.fill(doc, [day(), day(status="Work From Home"), day(status="Half Day")])
-		self.assertEqual(doc.jumlah_hadir, 2.5)
+		self.fill(
+			doc,
+			[
+				day(),
+				day(status="Work From Home"),
+				day(status="Half Day", working_hours=4),      # 0.5
+				day(status="Half Day", working_hours=5),      # 0.625
+				day(status="Half Day", working_hours=3.5),    # 0.4375
+				day(status="Half Day", working_hours=9.5),    # capped at 1.0
+				day(status="Half Day", working_hours=0),      # no IN-OUT -> 0
+				day(status="Half Day", working_hours=8, missing=1),  # missing OUT -> 0
+				day(status="Half Day", working_hours=4, half_day_status="Absent"),  # absent other half -> 0
+			],
+		)
+		self.assertEqual(doc.jumlah_hadir, 4.5625)
+
+	def test_half_day_paid_leave_uses_working_hours_only_and_keeps_shift_and_penalties(self):
+		doc = slip()
+		self.fill(
+			doc,
+			[
+				day(status="Half Day", leave_type="Cuti", working_hours=4, shift="Pagi", early=1),
+				day(status="Half Day", leave_type="Cuti", working_hours=0, shift="Siang"),
+			],
+		)
+		self.assertEqual(doc.jumlah_hadir, 0.5)
+		self.assertEqual(doc.tunjangan_shift, 20000)
+		self.assertEqual(doc.jumlah_pulang_cepat, 1)
 
 	def test_leave_counts_as_present_only_when_its_leave_type_is_ticked(self):
 		doc = slip()
@@ -154,6 +187,14 @@ class TestPayrollPenalties(unittest.TestCase):
 		self.assertEqual((doc.jam_lembur, doc.upah_lembur, doc.upah_lembur_reguler, doc.upah_lembur_holiday), (3.3, 12345, 10000, 2345))
 		self.hours.assert_called_once_with("2026-09-26", "2026-10-25", "EMP")
 		self.pay.assert_called_once_with("EMP", overtime, "2026-09-26", "2026-10-25")
+
+		# Fractional minutes must carry into hours (1.5h + 1.5h = 3.00, NOT 2.60; 1.75h + 1.75h = 3.30, NOT 2.90)
+		doc2 = slip()
+		self.fill(doc2, [], overtime={("EMP", "2026-10-01"): frappe._dict(hours=1.5, overtime_type="A"), ("EMP", "2026-10-02"): frappe._dict(hours=1.5, overtime_type="A")})
+		self.assertEqual(doc2.jam_lembur, 3.0)
+		doc3 = slip()
+		self.fill(doc3, [], overtime={("EMP", "2026-10-01"): frappe._dict(hours=1.75, overtime_type="A"), ("EMP", "2026-10-02"): frappe._dict(hours=1.75, overtime_type="A")})
+		self.assertEqual(doc3.jam_lembur, 3.3)
 
 	def test_approved_hourly_leave_of_the_slip_period_lands_as_jam_izin(self):
 		doc = slip()

@@ -26,6 +26,9 @@ function bpjsStatusLabel(row) {
 	if (row.review_status === "Disetujui" && row.auto_approved) {
 		return __("Disetujui (Auto)");
 	}
+	if (row.ocr_status === "Menunggu" && row.review_status === "Perlu Cek") {
+		return __("Memverifikasi OCR...");
+	}
 	return __(row.review_status || "Perlu Cek");
 }
 

@@ -11,6 +11,9 @@ frappe.listview_settings["BPJS Payment Proof"] = {
 		if (doc.review_status === "Ditolak") {
 			return [__("Ditolak"), "red", "review_status,=,Ditolak"];
 		}
+		if (doc.ocr_status === "Menunggu") {
+			return [__("Sedang Diverifikasi"), "blue", "ocr_status,=,Menunggu"];
+		}
 		return [__("Perlu Cek"), "orange", "review_status,=,Perlu Cek"];
 	},
 	onload(listview) {

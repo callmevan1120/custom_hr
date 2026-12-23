@@ -9,16 +9,20 @@ import frappe
 from frappe import _
 from frappe.utils import flt, now_datetime
 
-from hrms.api import get_current_employee
 from custom_hr.hrm.doctype.employee_face_profile.employee_face_profile import FACE_DESCRIPTOR_LENGTH
 from hrms.hr.utils import validate_active_employee
 from custom_hr.services.checkin_submission import checkin_response, submit_self_checkin, verified_face
+from custom_hr.services.employee_outlet import get_current_employee
 from custom_hr.services.face_descriptor import descriptor_from_face_image
 
 HR_ROLES = ("HR Manager", "HR User", "System Manager")
 DEFAULT_MATCH_THRESHOLD = 0.5
 APP_UPDATE_MESSAGE = "The app needs an update. Close and reopen the app, then try again."
 MAX_ENROLL_FACES = 10
+
+
+class FaceVerificationError(frappe.ValidationError):
+	pass
 
 
 def _get_optional_current_employee() -> str | None:
@@ -207,6 +211,7 @@ def face_checkin(
 			msg=_("Face verification failed (match score {0}, allowed {1}). Please try again.").format(
 				round(score, 4), threshold
 			),
+			exc=FaceVerificationError,
 		)
 
 	with verified_face(employee, round(score, 4)):

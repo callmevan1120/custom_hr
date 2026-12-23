@@ -21,6 +21,7 @@ frappe.query_reports["Perhitungan Lembur"] = {
 						.then((result) => {
 							const created = result.created || [];
 							const skipped = result.skipped || [];
+							const auto_paid = result.auto_paid_skipped || [];
 							let msg = __("Draft dibuat: {0}", [
 								created.length ? created.join(", ") : "-",
 							]);
@@ -29,6 +30,13 @@ frappe.query_reports["Perhitungan Lembur"] = {
 									"<br>" +
 									__("Dilewati (sudah submitted): {0}", [
 										skipped.join(", "),
+									]);
+							}
+							if (auto_paid.length) {
+								msg +=
+									"<br>" +
+									__("Dilewati (sudah dihitung otomatis di Salary Slip, hindari double-pay): {0}", [
+										auto_paid.join(", "),
 									]);
 							}
 							frappe.msgprint(msg);

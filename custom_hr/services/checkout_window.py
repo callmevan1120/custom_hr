@@ -8,7 +8,28 @@ from datetime import timedelta
 
 import frappe
 from frappe import _
-from frappe.utils import cint, get_datetime
+from frappe.utils import cint, get_datetime, getdate
+
+
+def has_approved_half_day_leave(checkin) -> bool:
+	"""True when the employee has an approved Half Day Leave Application on this check-in's work date."""
+	employee = checkin.get("employee")
+	ref = checkin.get("shift_work_date") or checkin.get("shift_start") or checkin.get("time")
+	if not employee or not ref:
+		return False
+	return bool(
+		frappe.db.exists(
+			"Leave Application",
+			{
+				"employee": employee,
+				"docstatus": 1,
+				"status": "Approved",
+				"half_day": 1,
+				"half_day_date": getdate(ref),
+				"izin_per_jam": 0,
+			},
+		)
+	)
 
 
 def checkout_opens_at(checkin):
@@ -18,6 +39,8 @@ def checkout_opens_at(checkin):
 		return None  # an IN without a shift has no end to count back from
 	if not cint(frappe.db.get_single_value("HR Settings", "batasi_checkout_awal")):
 		return None
+	if has_approved_half_day_leave(checkin):
+		return None  # approved Half Day leave lets the employee check out when their half-day ends
 	minutes = cint(frappe.db.get_single_value("HR Settings", "checkout_dibuka_menit"))
 	return get_datetime(shift_end) - timedelta(minutes=max(minutes, 0))
 

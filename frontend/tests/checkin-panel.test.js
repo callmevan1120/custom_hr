@@ -51,11 +51,11 @@ function mount(options = {}) {
 	const Modal = defineComponent({ props: ["isOpen", "canDismiss"], setup(p, { slots }) { return () => p.isOpen ? h("modal", {}, slots.default?.()) : null } })
 	const Face = defineComponent({ setup(_, { emit }) { return () => h("face", { onClick: () => emit("captured", { faces: ["face-image"], photo: "temporary-photo" }) }) } })
 	const storage = { getItem: (k) => data.get(k) || null, setItem: (k, v) => data.set(k, v), removeItem: (k) => data.delete(k) }
-	const window = { sessionStorage: storage, crypto: { randomUUID: () => ID }, setInterval() { return 1 }, clearInterval() {}, addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: (name) => listeners.delete(name) }
+	const window = { sessionStorage: storage, crypto: { randomUUID: () => ID }, setTimeout, clearTimeout, setInterval() { return 1 }, clearInterval() {}, addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: (name) => listeners.delete(name) }
 	window.Capacitor = options.capacitor
 	const document = { visibilityState: "visible", addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: (name) => listeners.delete(name) }
 	let gpsCalls = 0
-	const navigator = { onLine: true, geolocation: { getCurrentPosition(success) { gpsCalls++; success({ coords: { latitude: 0, longitude: 110 } }) } } }
+	const navigator = { onLine: true, geolocation: options.geolocation || { getCurrentPosition(success) { gpsCalls++; success({ coords: { latitude: 0, longitude: 110 } }) } } }
 	const module = { exports: {} }
 	const sandbox = { module, exports: module.exports, require, console, window, navigator, document,
 		__mocks: {
@@ -409,5 +409,162 @@ test("early check-out lock keeps Check Out disabled without showing the opening 
 		assert.doesNotMatch(ui.text(), /baru bisa dilakukan/)
 		await ui.click("Check Out")
 		assert.equal(ui.nodes("modal").length, 0)
+	} finally { ui.unmount() }
+})
+
+test("face verification failure keeps modal open so employee can retake face without redoing GPS", async () => {
+	let attempts = 0
+	const ui = mount({
+		settings: { require_face_checkin: 1, allow_geolocation_tracking: 1 },
+		post: async () => {
+			attempts++
+			if (attempts === 1) {
+				throw Object.assign(new Error("Face failed"), {
+					response: { status: 417 },
+					exc_type: "FaceVerificationError",
+					messages: ["Face verification failed (match score 0.72, allowed 0.5). Please try again."],
+				})
+			}
+			return saved()
+		},
+	})
+	try {
+		await flush(); await ui.click("Check In"); await flush()
+		assert.equal(ui.gpsCalls, 1)
+		ui.nodes("face")[0].props.onClick(); await flush()
+		assert.equal(attempts, 1)
+		// Modal remains open with error text and Retake Face button; GPS is not re-requested.
+		assert.equal(ui.nodes("modal").length, 1)
+		assert.match(ui.text(ui.nodes("modal")[0]), /Face verification failed/)
+		await ui.click("Retake Face"); await flush()
+		ui.nodes("face")[0].props.onClick(); await flush()
+		assert.equal(attempts, 2)
+		assert.equal(ui.gpsCalls, 1)
+		assert.equal(ui.nodes("modal").length, 0)
+	} finally { ui.unmount() }
+})
+
+test("manual cancel pending attempt checks server recovery first and unlocks stuck retry", async () => {
+	const ui = mount({ post: async () => { throw new TypeError("lost response") } })
+	try {
+		await flush(); await ui.click("Check In"); await flush(); await ui.click("Close"); await flush()
+		assert.match(ui.text(), /Retry IN/)
+		assert.match(ui.text(), /Cancel pending attempt/)
+		await ui.click("Cancel pending attempt"); await flush()
+		assert.doesNotMatch(ui.text(), /previous request is not confirmed/)
+		assert.match(ui.text(), /Check In/)
+	} finally { ui.unmount() }
+})
+
+test("multi-sample watchPosition refines coarse fix, submits sharpest coordinates, and clears watch on close", async () => {
+	let emit
+	const cleared = []
+	const geolocation = {
+		watchPosition(onSuccess) {
+			emit = onSuccess
+			return 99
+		},
+		clearWatch(id) {
+			cleared.push(id)
+		},
+	}
+	const ui = mount({ settings: { allow_geolocation_tracking: 1 }, geolocation })
+	try {
+		await flush(); await ui.click("Check In"); await flush()
+		// Coarse first fix should refine rather than submit immediately
+		emit({ coords: { latitude: -7.1, longitude: 110.1, accuracy: 150 }, timestamp: Date.now() })
+		await flush()
+		assert.match(ui.text(ui.nodes("modal")[0]), /Refining GPS \(±150 m\)/)
+		assert.equal(ui.calls.filter(c => c.url.endsWith("validate_checkin_location")).length, 0)
+		// Sharp fix locks immediately and submits the refined coordinates
+		emit({ coords: { latitude: -7.75, longitude: 110.65, accuracy: 12 }, timestamp: Date.now() })
+		await flush()
+		assert.deepEqual(cleared, [99])
+		const verify = ui.calls.find(c => c.url.endsWith("validate_checkin_location"))
+		assert.equal(verify.params.latitude, -7.75)
+		assert.equal(verify.params.longitude, 110.65)
+		assert.equal(ui.calls.filter(c => c.url.endsWith("submit_checkin")).length, 1)
+	} finally { ui.unmount() }
+})
+
+test("closing checkin modal cancels active GPS watch and coarse radius failure auto-retries once before showing weak GPS hint", async () => {
+	let emit
+	let fail
+	const cleared = []
+	let watchCalls = 0
+	const geolocation = {
+		watchPosition(onSuccess, onError) {
+			emit = onSuccess
+			fail = onError
+			return 100 + ++watchCalls
+		},
+		clearWatch(id) {
+			cleared.push(id)
+		},
+	}
+	const warning = "Anda harus berada dalam radius 100 meter dari Outlet A untuk mencatat IN atau OUT."
+	const ui = mount({
+		settings: { allow_geolocation_tracking: 1 },
+		geolocation,
+		locationCheck: async () => {
+			throw Object.assign(new Error("outside"), { exc_type: "CheckinRadiusExceededError", messages: [warning] })
+		},
+	})
+	try {
+		await flush(); await ui.click("Check In"); await flush()
+		await ui.click("Close"); await flush()
+		assert.deepEqual(cleared, [101])
+
+		// Reopen: pass 1 gets coarse 120m -> fails radius -> auto-retries once (pass 2)
+		await ui.click("Check In"); await flush()
+		emit({ coords: { latitude: -7.1, longitude: 110.1, accuracy: 120 }, timestamp: Date.now() })
+		fail({ code: 3, message: "timeout" })
+		await flush()
+		assert.equal(watchCalls, 3)
+		assert.match(ui.text(ui.nodes("modal")[0]), /retrying automatically/)
+
+		// Pass 2 still coarse 120m -> stops after 1 auto-retry and shows verbatim warning + weak GPS hint
+		emit({ coords: { latitude: -7.1, longitude: 110.1, accuracy: 120 }, timestamp: Date.now() })
+		fail({ code: 3, message: "timeout" })
+		await flush()
+		assert.equal(watchCalls, 3)
+		const modalText = ui.text(ui.nodes("modal")[0])
+		assert.ok(modalText.includes(warning))
+		assert.match(modalText, /GPS signal is weak \(±120 m\)/)
+		assert.deepEqual(cleared, [101, 102, 103])
+	} finally { ui.unmount() }
+})
+
+test("coarse radius miss recovers automatically on auto-retry when second pass gets sharp GPS", async () => {
+	let emit
+	let fail
+	const geolocation = {
+		watchPosition(onSuccess, onError) {
+			emit = onSuccess
+			fail = onError
+			return 201
+		},
+		clearWatch() {},
+	}
+	const ui = mount({
+		settings: { allow_geolocation_tracking: 1 },
+		geolocation,
+		locationCheck: async (params) => {
+			if (params.latitude < -7.5) return { valid: true }
+			throw Object.assign(new Error("outside"), { exc_type: "CheckinRadiusExceededError", messages: ["Outside radius"] })
+		},
+	})
+	try {
+		await flush(); await ui.click("Check In"); await flush()
+		// Pass 1: coarse 95m at drifted coordinate -> server rejects -> triggers automatic retry
+		emit({ coords: { latitude: -7.1, longitude: 110.1, accuracy: 95 }, timestamp: Date.now() })
+		fail({ code: 3, message: "timeout" })
+		await flush()
+		// Pass 2: sharp 14m at real coordinate -> succeeds and auto-submits check-in
+		emit({ coords: { latitude: -7.75, longitude: 110.65, accuracy: 14 }, timestamp: Date.now() })
+		await flush()
+		assert.equal(ui.calls.filter(c => c.url.endsWith("validate_checkin_location")).length, 2)
+		assert.equal(ui.calls.filter(c => c.url.endsWith("submit_checkin")).length, 1)
+		assert.equal(ui.calls.find(c => c.url.endsWith("submit_checkin")).params.latitude, -7.75)
 	} finally { ui.unmount() }
 })

@@ -359,6 +359,22 @@ test("overtime stays in the day list after a decision, coloured by its status an
 	assert.equal((ui.html().match(/class="ac-time"/g) || []).length, 1)  // only the pending one has editable hours
 })
 
+test("cancelled overtime renders under Cancelled tab with cancelled badge and clicking Cancelled badge opens both kinds", async () => {
+	const ui = calendar()
+	ui.instance.month = dayjs("2026-10-01")
+	ui.instance.render(dayjs("2026-09-27"), { "2026-10-22": { cancelled: 2 } })
+	assert.match(ui.html(), /data-date="2026-10-22" data-kind="" data-status="cancelled"/)
+
+	const cancelled = overtimeItem({ name: "LEMBUR-CANCEL", status: "Dibatalkan", calendar_status: "cancelled", actions: [] })
+	ui.instance.request = async () => ({ items: [cancelled] })
+	ui.dialog.approval_status = "cancelled"
+	await ui.instance.load_day(ui.dialog)
+	assert.equal(ui.dialog.approval_status, "cancelled")
+	assert.match(ui.html(), /ac-kind ac-cancelled">Overtime</)
+	assert.match(ui.html(), /ac-stage ac-cancelled">Dibatalkan</)
+	assert.ok(!ui.html().includes("Overtime Request"))
+})
+
 test("the company filter options are fetched with GET, the only method approver_companies accepts", () => {
 	// frappe.xcall defaults to POST, which the GET-only endpoint answers with "Not permitted"
 	assert.match(source, /frappe\.xcall\("custom_hr\.api\.leave_calendar\.approver_companies", \{\}, "GET"\)/)

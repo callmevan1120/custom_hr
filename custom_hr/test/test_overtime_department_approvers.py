@@ -110,6 +110,7 @@ class TestDepartmentApproverVisibility(unittest.TestCase):
 			condition = access.get_permission_query_conditions("a1@example.com")
 		self.assertIn("`tabOvertime Request`.`approver_1` = 'a1@example.com'", condition)
 		self.assertIn("`tabOvertime Request`.`approver_2` = 'a1@example.com'", condition)
+		self.assertIn("`tabOvertime Request`.`owner` = 'a1@example.com'", condition)
 		self.assertNotIn("1=0", condition)
 
 	def test_outlet_scope_is_kept_alongside(self):
