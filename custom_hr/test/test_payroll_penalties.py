@@ -23,9 +23,16 @@ JOBS = [
 RATES = frappe._dict(attendance_penalty_rates=[DEFAULT, JURI], shift_allowances=SHIFTS, daily_rates=DAILY, designation_allowances=JOBS)
 
 
-def day(late=0, early=0, missing=0, status="Present", shift=None, leave_type=None):
+def day(late=0, early=0, missing=0, status="Present", shift=None, leave_type=None, working_hours=0, half_day_status=None):
 	return frappe._dict(
-		status=status, late_entry=late, early_exit=early, missing_checkout=missing, shift=shift, leave_type=leave_type
+		status=status,
+		late_entry=late,
+		early_exit=early,
+		missing_checkout=missing,
+		shift=shift,
+		leave_type=leave_type,
+		working_hours=working_hours,
+		half_day_status=half_day_status,
 	)
 
 
@@ -124,10 +131,36 @@ class TestPayrollPenalties(unittest.TestCase):
 		self.assertEqual(svc.rate_for([JURI], "Outlet A"), {})
 		self.assertEqual(svc.rate_for([], "JURI"), {})
 
-	def test_worked_days_count_a_half_day_as_half(self):
+	def test_worked_days_prorate_half_day_by_working_hours_over_8(self):
 		doc = slip()
-		self.fill(doc, [day(), day(status="Work From Home"), day(status="Half Day")])
-		self.assertEqual(doc.jumlah_hadir, 2.5)
+		self.fill(
+			doc,
+			[
+				day(),
+				day(status="Work From Home"),
+				day(status="Half Day", working_hours=4),      # 0.5
+				day(status="Half Day", working_hours=5),      # 0.625
+				day(status="Half Day", working_hours=3.5),    # 0.4375
+				day(status="Half Day", working_hours=9.5),    # capped at 1.0
+				day(status="Half Day", working_hours=0),      # no IN-OUT -> 0
+				day(status="Half Day", working_hours=8, missing=1),  # missing OUT -> 0
+				day(status="Half Day", working_hours=4, half_day_status="Absent"),  # absent other half -> 0
+			],
+		)
+		self.assertEqual(doc.jumlah_hadir, 4.5625)
+
+	def test_half_day_paid_leave_uses_working_hours_only_and_keeps_shift_and_penalties(self):
+		doc = slip()
+		self.fill(
+			doc,
+			[
+				day(status="Half Day", leave_type="Cuti", working_hours=4, shift="Pagi", early=1),
+				day(status="Half Day", leave_type="Cuti", working_hours=0, shift="Siang"),
+			],
+		)
+		self.assertEqual(doc.jumlah_hadir, 0.5)
+		self.assertEqual(doc.tunjangan_shift, 20000)
+		self.assertEqual(doc.jumlah_pulang_cepat, 1)
 
 	def test_leave_counts_as_present_only_when_its_leave_type_is_ticked(self):
 		doc = slip()

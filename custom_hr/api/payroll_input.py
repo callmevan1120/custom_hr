@@ -19,6 +19,7 @@ from custom_hr.services.payroll_access import (
 	require_employee_payroll_scope,
 	user_payroll_scope,
 )
+from custom_hr.services.payroll_penalties import HALF_DAY_FULL_HOURS
 
 PAGE = "payroll-period-input"
 CUTOFF_DAY = 25  # outlet period runs from the 26th of the previous month to the 25th
@@ -141,15 +142,26 @@ def _attendance(employees, start, end) -> dict:
 	rows = frappe.db.sql(
 		"""
 		SELECT employee,
-			SUM(status IN ('Present', 'Work From Home')) + 0.5 * SUM(status = 'Half Day') AS hadir,
+			SUM(
+				CASE
+					WHEN status IN ('Present', 'Work From Home') THEN 1
+					WHEN status = 'Half Day'
+						AND IFNULL(missing_checkout, 0) = 0
+						AND IFNULL(half_day_status, '') != 'Absent'
+						THEN LEAST(1, GREATEST(0, IFNULL(working_hours, 0)) / %(half_day_hours)s)
+					ELSE 0
+				END
+			) AS hadir,
 			SUM(late_entry) AS telat, SUM(early_exit) AS pulang_cepat, SUM(missing_checkout) AS tidak_out
 		FROM `tabAttendance`
 		WHERE docstatus = 1 AND employee IN %(employees)s AND attendance_date BETWEEN %(start)s AND %(end)s
 		GROUP BY employee
 		""",
-		{"employees": tuple(employees), "start": start, "end": end},
+		{"employees": tuple(employees), "start": start, "end": end, "half_day_hours": HALF_DAY_FULL_HOURS},
 		as_dict=True,
 	)
+	for row in rows:
+		row.hadir = flt(row.hadir, 5)
 	return {row.employee: row for row in rows}
 
 

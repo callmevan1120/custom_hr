@@ -162,3 +162,143 @@ class TestLeaveValidation(unittest.TestCase):
 		self.assertTrue(created[1]["file_name"].endswith(".jpg"))
 		submit_wf.assert_called_once_with(leave_doc)
 		self.assertFalse(leave_doc.flags.defer_submit_until_attachment)
+
+	def test_half_day_leave_allows_existing_present_attendance_on_half_day_date_only(self):
+		from hrms.hr.doctype.leave_application.leave_application import AttendanceAlreadyMarkedError
+
+		# Single-day half-day leave skips the half_day_date itself in Attendance check
+		doc = self._make_doc(
+			employee="EMP-1",
+			from_date="2026-12-23",
+			to_date="2026-12-23",
+			half_day=1,
+			half_day_date="2026-12-23",
+		)
+		with patch("frappe.get_all", return_value=[]) as get_all:
+			doc.validate_attendance()
+		filters = get_all.call_args.kwargs["filters"]
+		self.assertIn(["attendance_date", "!=", frappe.utils.getdate("2026-12-23")], filters)
+
+		# Multi-day leave with half_day_date still rejects Present Attendance on a full-day date
+		multi = self._make_doc(
+			employee="EMP-1",
+			from_date="2026-12-21",
+			to_date="2026-12-23",
+			half_day=1,
+			half_day_date="2026-12-23",
+		)
+		with (
+			patch("frappe.get_all", return_value=[frappe._dict(name="ATT-1", attendance_date="2026-12-21")]),
+			self.assertRaises(AttendanceAlreadyMarkedError),
+		):
+			multi.validate_attendance()
+
+	def test_half_day_cancel_reverts_checkin_backed_attendance_to_present(self):
+		doc = self._make_doc(
+			name="HR-LAP-HD",
+			employee="EMP-1",
+			from_date="2026-12-22",
+			to_date="2026-12-23",
+			half_day=1,
+			half_day_date="2026-12-23",
+			docstatus=2,
+		)
+		rows = [
+			frappe._dict(name="ATT-FULL", attendance_date="2026-12-22", status="On Leave", in_time=None, out_time=None, leave_application="HR-LAP-HD"),
+			frappe._dict(name="ATT-HALF", attendance_date="2026-12-23", status="Half Day", in_time="2026-12-23 08:00:00", out_time="2026-12-23 12:00:00", leave_application="HR-LAP-HD"),
+		]
+		with (
+			patch("frappe.get_all", return_value=rows),
+			patch("frappe.db.exists", return_value=None),
+			patch("frappe.db.set_value") as set_value,
+		):
+			doc.cancel_attendance()
+
+		set_value.assert_any_call("Attendance", "ATT-FULL", "docstatus", 2)
+		set_value.assert_any_call(
+			"Attendance",
+			"ATT-HALF",
+			{
+				"status": "Present",
+				"leave_type": None,
+				"leave_application": None,
+				"half_day_status": None,
+				"modify_half_day_status": 0,
+			},
+		)
+
+	def test_live_half_day_leave_approval_updates_present_attendance_and_cancel_restores_it(self):
+		emp = frappe.get_all("Employee", filters={"status": "Active"}, fields=["name", "company"], limit=1)
+		leave_type = frappe.db.get_value("Leave Type", {"is_lwp": 1}, "name") or frappe.db.get_value("Leave Type", {"allow_negative": 1}, "name")
+		if not emp or not leave_type:
+			return
+		day = "2099-08-12"
+		frappe.db.savepoint("test_half_day_live")
+		try:
+			att = frappe.get_doc({
+				"doctype": "Attendance",
+				"employee": emp[0].name,
+				"company": emp[0].company,
+				"attendance_date": day,
+				"status": "Present",
+				"in_time": f"{day} 08:00:00",
+				"out_time": f"{day} 12:00:00",
+				"working_hours": 4.0,
+			}).insert(ignore_permissions=True)
+			att.submit()
+
+			la = frappe.get_doc({
+				"doctype": "Leave Application",
+				"employee": emp[0].name,
+				"company": emp[0].company,
+				"leave_type": leave_type,
+				"from_date": day,
+				"to_date": day,
+				"half_day": 1,
+				"half_day_date": day,
+				"description": "Izin setengah hari keperluan keluarga",
+				"status": "Approved",
+			})
+			la.flags.defer_submit_until_attachment = True
+			la.insert(ignore_permissions=True)
+			# Attach a file so before_submit mandatory-attachment check passes
+			frappe.get_doc({
+				"doctype": "File",
+				"attached_to_doctype": "Leave Application",
+				"attached_to_name": la.name,
+				"file_name": "bukti.txt",
+				"content": b"ok",
+				"is_private": 1,
+			}).insert(ignore_permissions=True)
+			la.submit()
+
+			updated = frappe.db.get_value(
+				"Attendance",
+				att.name,
+				["status", "half_day_status", "leave_type", "leave_application", "in_time", "out_time", "working_hours", "docstatus"],
+				as_dict=True,
+			)
+			self.assertEqual(updated.status, "Half Day")
+			self.assertEqual(updated.half_day_status, "Present")
+			self.assertEqual(updated.leave_type, leave_type)
+			self.assertEqual(updated.leave_application, la.name)
+			self.assertEqual(updated.docstatus, 1)
+			self.assertEqual(str(updated.in_time), f"{day} 08:00:00")
+			self.assertEqual(float(updated.working_hours), 4.0)
+
+			# Cancelling the Half Day leave restores the check-in-backed Attendance back to Present
+			la.reload()
+			la.cancel()
+			restored = frappe.db.get_value(
+				"Attendance",
+				att.name,
+				["status", "half_day_status", "leave_type", "leave_application", "docstatus"],
+				as_dict=True,
+			)
+			self.assertEqual(restored.status, "Present")
+			self.assertIsNone(restored.half_day_status)
+			self.assertIsNone(restored.leave_type)
+			self.assertIsNone(restored.leave_application)
+			self.assertEqual(restored.docstatus, 1)
+		finally:
+			frappe.db.rollback(save_point="test_half_day_live")

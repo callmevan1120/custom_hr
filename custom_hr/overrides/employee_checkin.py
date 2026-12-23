@@ -203,7 +203,10 @@ class CustomEmployeeCheckin(BaseEmployeeCheckin):
 		if self.name:
 			condition &= log.name != self.name
 		last_log = (
-			frappe.qb.from_(log).select(log.name, log.log_type, log.time, log.shift_actual_end, log.shift, log.shift_end)
+			frappe.qb.from_(log).select(
+				log.name, log.employee, log.log_type, log.time,
+				log.shift_actual_end, log.shift, log.shift_start, log.shift_end, log.shift_work_date,
+			)
 			.where(condition).orderby(log.time, log.name, order=frappe.qb.desc)
 			.limit(1).for_update().run(as_dict=True)
 		)

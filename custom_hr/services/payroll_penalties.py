@@ -10,6 +10,17 @@ from custom_hr.services.hourly_leave import izin_hours
 COUNTED_STATUSES = ("Present", "Half Day", "Work From Home")
 HALF_DAY = "Half Day"
 ON_LEAVE = "On Leave"
+HALF_DAY_FULL_HOURS = 8.0
+
+
+def half_day_credit(day) -> float:
+	"""Proportional day credit for Half Day from actual IN-OUT working hours (8h = 1 day, matching HRD's 1/8 rate)."""
+	if day.get("missing_checkout") or day.get("half_day_status") == "Absent":
+		return 0.0
+	hours = flt(day.get("working_hours"))
+	if hours <= 0:
+		return 0.0
+	return min(1.0, hours / HALF_DAY_FULL_HOURS)
 
 
 def overtime_component_amounts(doc) -> dict[str, float]:
@@ -37,7 +48,16 @@ def fill_attendance_penalties(doc, method=None):
 			"status": ["in", (*COUNTED_STATUSES, ON_LEAVE)],
 			"attendance_date": ["between", [doc.start_date, doc.end_date]],
 		},
-		fields=["status", "late_entry", "early_exit", "missing_checkout", "shift", "leave_type"],
+		fields=[
+			"status",
+			"late_entry",
+			"early_exit",
+			"missing_checkout",
+			"shift",
+			"leave_type",
+			"working_hours",
+			"half_day_status",
+		],
 		ignore_permissions=True,
 	)
 	settings = frappe.get_cached_doc("Payroll Settings")
@@ -51,7 +71,10 @@ def fill_attendance_penalties(doc, method=None):
 		and day.leave_type
 		and frappe.get_cached_value("Leave Type", day.leave_type, "dihitung_hadir")
 	]
-	doc.jumlah_hadir = sum(0.5 if day.status == HALF_DAY else 1 for day in worked) + len(paid_leave)
+	doc.jumlah_hadir = flt(
+		sum(half_day_credit(day) if day.status == HALF_DAY else 1 for day in worked) + len(paid_leave),
+		5,
+	)
 	doc.hari_kerja = working_days(doc.start_date, doc.end_date)
 	# only the shifts HR listed in Payroll Settings (tab HRM) earn an allowance
 	allowance = {row.shift_type: flt(row.tunjangan) for row in settings.shift_allowances}
