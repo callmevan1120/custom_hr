@@ -1,15 +1,15 @@
 """Align HRM Desk Sidebar and Dock with the latest ERPNext v16 model.
 
 Top-level daily workflows sit directly below Home with Lucide icons, every collapsible
-Section Break starts closed with hierarchy indent, open_in_new_tab is off, and HRM mounts
-onto the Frappe HR Dock rail.
+Section Break starts closed with hierarchy indent, open_in_new_tab is off, and HRM ships
+as its own standalone Desk app (not mounted onto the Frappe HR Dock rail).
 """
 
 import frappe
 
 HEADER_ICON = "users-duotone"
 DOCK_ICON = "users-soft"
-DOCK_HOST = "hrms"
+DOCK_HOST = ""
 
 
 def _section(label: str, icon: str, *, keep_closed: int = 1) -> dict:
@@ -145,7 +145,7 @@ def apply_optimized_layout(doc) -> bool:
 
 
 def ensure_hrm_dock() -> bool:
-	"""Ensure custom_hr ships a standard Dock entry mounted onto the Frappe HR rail."""
+	"""Ensure custom_hr ships a standalone standard Dock entry (separate from Frappe HR)."""
 	if not frappe.db.exists("DocType", "Dock"):
 		return False
 
@@ -165,7 +165,7 @@ def ensure_hrm_dock() -> bool:
 			(r.link_type, r.link_to, r.title, r.icon, int(r.hidden or 0))
 			for r in (doc.items or [])
 		]
-		if doc.standard == 1 and doc.mount_on == DOCK_HOST and current_sig == expected_sig:
+		if doc.standard == 1 and (doc.mount_on or "") == DOCK_HOST and current_sig == expected_sig:
 			return False
 		doc.app = "custom_hr"
 		doc.standard = 1

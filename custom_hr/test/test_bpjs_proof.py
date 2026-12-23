@@ -416,7 +416,7 @@ class TestBpjsProofLiveOcrAndEndToEndDB(unittest.TestCase):
 		self.assertEqual(sb.items[-1].label, "Custom Admin Link")
 		self.assertFalse(apply_optimized_layout(sb))
 
-		# Dock mounts custom_hr onto the Frappe HR rail and stays idempotent.
+		# Dock ships custom_hr as a standalone Desk app (not mounted onto Frappe HR) and stays idempotent.
 		if frappe.db.exists("DocType", "Dock"):
 			from frappe.desk.doctype.dock.dock import get_app_base, mounted_apps
 
@@ -433,5 +433,7 @@ class TestBpjsProofLiveOcrAndEndToEndDB(unittest.TestCase):
 
 			dock_doc = frappe.get_doc("Dock", "custom_hr")
 			self.assertTrue(dock_doc.is_exported())
-			self.assertEqual(mounted_apps().get("custom_hr"), "hrms")
-			self.assertTrue(any(row["link_to"] == "HRM" and row["icon"] == "users-soft" for row in get_app_base("hrms")))
+			self.assertFalse(dock_doc.mount_on)
+			self.assertNotIn("custom_hr", mounted_apps())
+			self.assertFalse(any(row["link_to"] == "HRM" for row in get_app_base("hrms")))
+			self.assertTrue(any(row["link_to"] == "HRM" and row["icon"] == "users-soft" for row in get_app_base("custom_hr")))
