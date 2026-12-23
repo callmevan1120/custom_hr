@@ -26,15 +26,26 @@ class TestAbsentDates(unittest.TestCase):
 		self.assertEqual(first_full_day(datetime(2026, 10, 26, 14, 45)), date(2026, 10, 27))
 		self.assertEqual(first_full_day(datetime(2026, 10, 26)), date(2026, 10, 26))
 
-	def test_covered_dates_includes_submitted_perjalanan_dinas_clamped_to_range(self):
+	def test_covered_dates_includes_submitted_travel_request_clamped_to_range(self):
 		trip = frappe._dict(from_date=date(2026, 11, 1), to_date=date(2026, 11, 4))
 		with (
 			patch("frappe.get_all", return_value=[]),
-			patch("frappe.db.exists", return_value=True),
+			patch("frappe.db.exists", side_effect=lambda dt, name: name == "Travel Request"),
+			patch("frappe.db.has_column", return_value=True),
 			patch("frappe.db.sql", return_value=[trip]),
 		):
 			days = covered_dates("EMP-1", date(2026, 11, 2), date(2026, 11, 6))
 		self.assertEqual(days, {date(2026, 11, 2), date(2026, 11, 3), date(2026, 11, 4)})
+
+	def test_covered_dates_includes_legacy_perjalanan_dinas_clamped_to_range(self):
+		trip = frappe._dict(from_date=date(2026, 11, 3), to_date=date(2026, 11, 7))
+		with (
+			patch("frappe.get_all", return_value=[]),
+			patch("frappe.db.exists", side_effect=lambda dt, name: name == "Perjalanan Dinas"),
+			patch("frappe.db.sql", return_value=[trip]),
+		):
+			days = covered_dates("EMP-1", date(2026, 11, 2), date(2026, 11, 5))
+		self.assertEqual(days, {date(2026, 11, 3), date(2026, 11, 4), date(2026, 11, 5)})
 
 	def test_mark_department_absences_excludes_outlet_employees(self):
 		seen_emp_filters = []

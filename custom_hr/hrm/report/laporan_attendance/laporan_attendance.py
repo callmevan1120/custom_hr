@@ -84,10 +84,10 @@ def get_columns(view_mode=VIEW_SUMMARY):
 				"width": 140,
 			},
 			{
-				"fieldname": "perjalanan_dinas",
+				"fieldname": "travel_request",
 				"label": _("Perjalanan Dinas"),
 				"fieldtype": "Link",
-				"options": "Perjalanan Dinas",
+				"options": "Travel Request",
 				"width": 160,
 			},
 			{
@@ -195,6 +195,7 @@ def _fetch_attendance_rows(filters):
 			att.status,
 			att.leave_type,
 			att.leave_application,
+			COALESCE(NULLIF(att.travel_request, ''), NULLIF(att.perjalanan_dinas, '')) AS travel_request,
 			att.perjalanan_dinas
 		FROM `tabAttendance` att
 		LEFT JOIN `tabEmployee` emp ON emp.name = att.employee
@@ -212,7 +213,7 @@ def _fetch_attendance_rows(filters):
 	_attach_grooming_reviews(rows)
 
 	if status_filter == STATUS_BUSINESS_TRIP:
-		rows = [row for row in rows if row.get("perjalanan_dinas")]
+		rows = [row for row in rows if _row_trip(row)]
 
 	grooming_filter = filters.get("grooming_status")
 	if grooming_filter:
@@ -274,10 +275,32 @@ def _attach_grooming_reviews(rows):
 		row.grooming_note = " | ".join(notes) if notes else None
 
 
+def _row_trip(row):
+	return row.get("travel_request") or row.get("perjalanan_dinas")
+
+
+def _apply_trip_ranges(missing_rows, trips):
+	if not trips:
+		return
+	trips_by_employee = defaultdict(list)
+	for trip in trips:
+		trips_by_employee[trip.employee].append(
+			(getdate(trip.from_date), getdate(trip.to_date), trip.trip_name)
+		)
+	for row in missing_rows:
+		if _row_trip(row):
+			continue
+		att_date = getdate(row.attendance_date)
+		for start, end, trip_name in trips_by_employee.get(row.employee, ()):
+			if start <= att_date <= end:
+				row.travel_request = trip_name
+				break
+
+
 def _attach_business_trip_fallback(rows):
-	"""Fill missing perjalanan_dinas from submitted Perjalanan Dinas documents."""
-	missing_rows = [row for row in rows if not row.get("perjalanan_dinas")]
-	if not missing_rows or not frappe.db.exists("DocType", "Perjalanan Dinas"):
+	"""Fill missing business-trip reference from submitted Travel Request (or legacy Perjalanan Dinas)."""
+	missing_rows = [row for row in rows if not _row_trip(row)]
+	if not missing_rows:
 		return
 
 	employees = tuple({row.employee for row in missing_rows if row.employee})
@@ -287,9 +310,43 @@ def _attach_business_trip_fallback(rows):
 	min_date = min(getdate(row.attendance_date) for row in missing_rows)
 	max_date = max(getdate(row.attendance_date) for row in missing_rows)
 
-	trips = frappe.db.sql(
+	if (
+		frappe.db.exists("DocType", "Travel Request")
+		and frappe.db.has_column("Travel Request", "from_date")
+		and frappe.db.has_column("Travel Request", "to_date")
+	):
+		tr_trips = frappe.db.sql(
+			"""
+			SELECT tr.employee, tr.name AS trip_name, tr.from_date, tr.to_date
+			FROM `tabTravel Request` tr
+			WHERE tr.docstatus = 1
+				AND tr.employee IN %(employees)s
+				AND tr.to_date >= %(min_date)s
+				AND tr.from_date <= %(max_date)s
+			UNION ALL
+			SELECT pde.employee, tr.name AS trip_name, tr.from_date, tr.to_date
+			FROM `tabTravel Request` tr
+			INNER JOIN `tabPerjalanan Dinas Employee` pde
+				ON pde.parent = tr.name AND pde.parenttype = 'Travel Request'
+			WHERE tr.docstatus = 1
+				AND pde.employee IN %(employees)s
+				AND tr.to_date >= %(min_date)s
+				AND tr.from_date <= %(max_date)s
+			ORDER BY from_date DESC, trip_name DESC
+			""",
+			{"employees": employees, "min_date": min_date, "max_date": max_date},
+			as_dict=True,
+		)
+		_apply_trip_ranges(missing_rows, tr_trips)
+
+	still_missing = [row for row in missing_rows if not _row_trip(row)]
+	if not still_missing or not frappe.db.exists("DocType", "Perjalanan Dinas"):
+		return
+
+	legacy_employees = tuple({row.employee for row in still_missing if row.employee})
+	legacy_trips = frappe.db.sql(
 		"""
-		SELECT pde.employee, pd.name AS perjalanan_dinas, pd.from_date, pd.to_date
+		SELECT pde.employee, pd.name AS trip_name, pd.from_date, pd.to_date
 		FROM `tabPerjalanan Dinas` pd
 		INNER JOIN `tabPerjalanan Dinas Employee` pde
 			ON pde.parent = pd.name AND pde.parenttype = 'Perjalanan Dinas'
@@ -299,24 +356,10 @@ def _attach_business_trip_fallback(rows):
 			AND pd.from_date <= %s
 		ORDER BY pd.from_date DESC, pd.name DESC
 		""",
-		(employees, min_date, max_date),
+		(legacy_employees, min_date, max_date),
 		as_dict=True,
 	)
-	if not trips:
-		return
-
-	trips_by_employee = defaultdict(list)
-	for trip in trips:
-		trips_by_employee[trip.employee].append(
-			(getdate(trip.from_date), getdate(trip.to_date), trip.perjalanan_dinas)
-		)
-
-	for row in missing_rows:
-		att_date = getdate(row.attendance_date)
-		for start, end, trip_name in trips_by_employee.get(row.employee, ()):
-			if start <= att_date <= end:
-				row.perjalanan_dinas = trip_name
-				break
+	_apply_trip_ranges(still_missing, legacy_trips)
 
 
 def _build_detail_rows(rows):
@@ -331,7 +374,7 @@ def _build_detail_rows(rows):
 			shift=row.shift,
 			status=row.status,
 			leave_type=row.leave_type,
-			perjalanan_dinas=row.perjalanan_dinas,
+			travel_request=_row_trip(row),
 			leave_application=row.leave_application,
 			grooming_status=row.get("grooming_status"),
 			nail_review_status=row.get("nail_review_status"),
@@ -383,7 +426,7 @@ def _build_summary_rows(rows):
 		elif row.status == "Half Day":
 			entry.half_day += 1
 
-		if row.get("perjalanan_dinas"):
+		if _row_trip(row):
 			entry.business_trip += 1
 
 		g_status = row.get("grooming_status")
@@ -430,7 +473,7 @@ def _count_totals(rows):
 			counts.on_leave += 1
 		elif row.status == "Half Day":
 			counts.half_day += 1
-		if row.get("perjalanan_dinas"):
+		if _row_trip(row):
 			counts.business_trip += 1
 	return counts
 

@@ -397,6 +397,9 @@ class TestBpjsProofLiveOcrAndEndToEndDB(unittest.TestCase):
 				"Overtime List",
 			],
 		)
+		self.assertTrue(any(r.label == "Perjalanan Dinas" and r.link_to == "Travel Request" for r in top_links))
+		self.assertFalse(any(r.link_to == "Perjalanan Dinas" for r in sb.items))
+		self.assertTrue(any(r.link_to == "Rekap Perjalanan Dinas" and r.child == 1 for r in sb.items))
 		self.assertTrue(all(r.icon for r in top_links))
 		self.assertTrue(all(int(r.open_in_new_tab or 0) == 0 for r in sb.items if r.label != "Custom Admin Link"))
 

@@ -73,6 +73,33 @@ def covered_dates(employee: str, start: date, end: date) -> set[date]:
 	):
 		# native auto attendance owns days with a manual shift
 		covered.update(_each_day(max(getdate(row.start_date), start), min(getdate(row.end_date or end), end)))
+	if (
+		frappe.db.exists("DocType", "Travel Request")
+		and frappe.db.has_column("Travel Request", "from_date")
+		and frappe.db.has_column("Travel Request", "to_date")
+	):
+		for row in frappe.db.sql(
+			"""
+			SELECT tr.from_date, tr.to_date
+			FROM `tabTravel Request` tr
+			WHERE tr.docstatus = 1
+				AND tr.from_date <= %(end)s
+				AND tr.to_date >= %(start)s
+				AND (
+					tr.employee = %(employee)s
+					OR EXISTS (
+						SELECT 1
+						FROM `tabPerjalanan Dinas Employee` pde
+						WHERE pde.parent = tr.name
+							AND pde.parenttype = 'Travel Request'
+							AND pde.employee = %(employee)s
+					)
+				)
+			""",
+			{"employee": employee, "start": start, "end": end},
+			as_dict=True,
+		):
+			covered.update(_each_day(max(getdate(row.from_date), start), min(getdate(row.to_date), end)))
 	if frappe.db.exists("DocType", "Perjalanan Dinas"):
 		for row in frappe.db.sql(
 			"""

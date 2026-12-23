@@ -90,11 +90,24 @@ def _validate_checkout(entry, checkout):
 
 
 def calculate_session_attendance(
-	entry, checkout=None, *, half_holiday=False, finalize_missing=False, now=None, business_trip=None
+	entry,
+	checkout=None,
+	*,
+	half_holiday=False,
+	finalize_missing=False,
+	now=None,
+	travel_request=None,
+	business_trip=None,
 ):
 	"""Pure calculation from persisted logs/policy; never invent missing timestamps."""
 	policy = _session_policy(entry)
-	trip = business_trip or entry.get("perjalanan_dinas") or (checkout.get("perjalanan_dinas") if checkout else None)
+	tr = travel_request or entry.get("travel_request") or (checkout.get("travel_request") if checkout else None)
+	legacy_trip = (
+		None
+		if tr
+		else (business_trip or entry.get("perjalanan_dinas") or (checkout.get("perjalanan_dinas") if checkout else None))
+	)
+	has_trip = bool(tr or legacy_trip)
 	in_time = get_datetime(entry.time)
 	out_time = None
 	if checkout:
@@ -107,8 +120,8 @@ def calculate_session_attendance(
 		if policy.get("missing_checkout_status") != "Present" or policy.get("missing_checkout_hours_source") != "Locked Shift Allocation":
 			_fail(_("Kebijakan Tidak OUT pada snapshot belum didukung."))
 		working_hours = missing_checkout_working_hours(in_time, entry.shift_start, entry.shift_end)
-	late = False if trip else bool(policy["enable_late_entry_marking"] and in_time > get_datetime(entry.shift_start) + timedelta(minutes=policy["late_entry_grace_period"]))
-	early = False if trip else bool(out_time and policy["enable_early_exit_marking"] and out_time < get_datetime(entry.shift_end) - timedelta(minutes=policy["early_exit_grace_period"]))
+	late = False if has_trip else bool(policy["enable_late_entry_marking"] and in_time > get_datetime(entry.shift_start) + timedelta(minutes=policy["late_entry_grace_period"]))
+	early = False if has_trip else bool(out_time and policy["enable_early_exit_marking"] and out_time < get_datetime(entry.shift_end) - timedelta(minutes=policy["early_exit_grace_period"]))
 	divisor = 2 if half_holiday else 1
 	absent_threshold = policy["working_hours_threshold_for_absent"] / divisor
 	half_threshold = policy["working_hours_threshold_for_half_day"] / divisor
@@ -133,7 +146,8 @@ def calculate_session_attendance(
 		late_entry=int(late), early_exit=int(early), standard_working_hours=float(policy["standard_working_hours"]),
 		actual_overtime_duration=round(overtime, 2), overtime_type=policy.get("overtime_type") if overtime else None,
 		attendance_source="Outlet", outlet_at_checkin=entry.outlet_at_checkin,
-		perjalanan_dinas=trip,
+		travel_request=tr,
+		perjalanan_dinas=legacy_trip,
 		source_checkin=entry.name, source_checkout=checkout.name if checkout else None,
 		missing_checkout=int(not checkout), working_hours_source="Actual Logs" if checkout else "Locked Shift Allocation",
 		working_duration=working_duration,
@@ -266,10 +280,14 @@ def _process_session(source_checkin, source_checkout, *, finalize_missing=False)
 	# Outlet operates on actual presences, on any calendar day. Neither its
 	# legacy Holiday List nor an employee/company calendar gates a real session
 	# or reduces working-hour thresholds. Official leave is still preserved.
-	from custom_hr.services.business_trip import active_business_trip
+	from custom_hr.services.business_trip import _active_legacy_perjalanan_dinas, active_travel_request
 
-	trip = entry.get("perjalanan_dinas") or active_business_trip(entry.employee, getdate(entry.shift_work_date))
-	values = calculate_session_attendance(entry, checkout, finalize_missing=finalize_missing, business_trip=trip)
+	work_day = getdate(entry.shift_work_date)
+	tr = entry.get("travel_request") or active_travel_request(entry.employee, work_day)
+	legacy_trip = None if tr else (entry.get("perjalanan_dinas") or _active_legacy_perjalanan_dinas(entry.employee, work_day))
+	values = calculate_session_attendance(
+		entry, checkout, finalize_missing=finalize_missing, travel_request=tr, business_trip=legacy_trip
+	)
 	if leaves:
 		leave = leaves[0]
 		is_half = bool(cint(leave.half_day) and leave.half_day_date and getdate(leave.half_day_date) == values.attendance_date)
