@@ -14,10 +14,9 @@ from frappe.utils import add_months, flt, getdate
 
 from custom_hr.api import require_page_access
 from custom_hr.services.payroll_access import (
-	SCOPE_OUTLET,
-	SCOPE_PH,
+	company_scope_sql,
+	employee_scope_sql,
 	require_employee_payroll_scope,
-	user_payroll_scope,
 )
 from custom_hr.services.payroll_penalties import HALF_DAY_FULL_HOURS
 
@@ -86,11 +85,10 @@ def _employees(start, end, company=None, search=None) -> list[dict]:
 	if search:
 		conditions.append("(emp.employee_name LIKE %(search)s OR emp.name LIKE %(search)s)")
 		params["search"] = f"%{search}%"
-	scope = user_payroll_scope()
-	if scope == SCOPE_OUTLET:
-		conditions.append("emp.outlet IS NOT NULL AND emp.outlet != ''")
-	elif scope == SCOPE_PH:
-		conditions.append("(emp.outlet IS NULL OR emp.outlet = '')")
+	if emp_cond := employee_scope_sql("emp"):
+		conditions.append(emp_cond)
+	if co_cond := company_scope_sql("ssa.company"):
+		conditions.append(co_cond)
 	return frappe.db.sql(
 		f"""
 		SELECT emp.name AS employee, emp.employee_name, ssa.company
@@ -141,21 +139,23 @@ def _attendance(employees, start, end) -> dict:
 		return {}
 	rows = frappe.db.sql(
 		"""
-		SELECT employee,
+		SELECT att.employee,
 			SUM(
 				CASE
-					WHEN status IN ('Present', 'Work From Home') THEN 1
-					WHEN status = 'Half Day'
-						AND IFNULL(missing_checkout, 0) = 0
-						AND IFNULL(half_day_status, '') != 'Absent'
-						THEN LEAST(1, GREATEST(0, IFNULL(working_hours, 0)) / %(half_day_hours)s)
+					WHEN att.status IN ('Present', 'Work From Home') THEN 1
+					WHEN att.status = 'On Leave' AND IFNULL(lt.dihitung_hadir, 0) = 1 THEN 1
+					WHEN att.status = 'Half Day'
+						AND IFNULL(att.missing_checkout, 0) = 0
+						AND IFNULL(att.half_day_status, '') != 'Absent'
+						THEN LEAST(1, GREATEST(0, IFNULL(att.working_hours, 0)) / %(half_day_hours)s)
 					ELSE 0
 				END
 			) AS hadir,
-			SUM(late_entry) AS telat, SUM(early_exit) AS pulang_cepat, SUM(missing_checkout) AS tidak_out
-		FROM `tabAttendance`
-		WHERE docstatus = 1 AND employee IN %(employees)s AND attendance_date BETWEEN %(start)s AND %(end)s
-		GROUP BY employee
+			SUM(att.late_entry) AS telat, SUM(att.early_exit) AS pulang_cepat, SUM(att.missing_checkout) AS tidak_out
+		FROM `tabAttendance` att
+		LEFT JOIN `tabLeave Type` lt ON lt.name = att.leave_type
+		WHERE att.docstatus = 1 AND att.employee IN %(employees)s AND att.attendance_date BETWEEN %(start)s AND %(end)s
+		GROUP BY att.employee
 		""",
 		{"employees": tuple(employees), "start": start, "end": end, "half_day_hours": HALF_DAY_FULL_HOURS},
 		as_dict=True,
@@ -163,6 +163,29 @@ def _attendance(employees, start, end) -> dict:
 	for row in rows:
 		row.hadir = flt(row.hadir, 5)
 	return {row.employee: row for row in rows}
+
+
+def _recalculate_draft_slips(employees: set[str], start: date, end: date, cancelled: set[str]) -> int:
+	"""Re-save draft Salary Slips overlapping the period so period input edits apply immediately."""
+	if not employees:
+		return 0
+	slips = frappe.get_all(
+		"Salary Slip",
+		filters={
+			"docstatus": 0,
+			"employee": ["in", sorted(employees)],
+			"start_date": ["<=", end],
+			"end_date": [">=", start],
+		},
+		pluck="name",
+	)
+	for name in slips:
+		slip = frappe.get_doc("Salary Slip", name)
+		if cancelled:
+			for table in ("earnings", "deductions"):
+				slip.set(table, [row for row in slip.get(table) if row.additional_salary not in cancelled])
+		slip.save()
+	return len(slips)
 
 
 @frappe.whitelist(methods=["GET"])
@@ -200,6 +223,7 @@ def save_period_input(month: str, changes: str | list) -> dict:
 	paid = _paid_employees(employees, start, end)
 	companies = dict(frappe.get_all("Employee", filters={"name": ["in", employees]}, fields=["name", "company"], as_list=True))
 	result = defaultdict(int)
+	touched_employees, cancelled = set(), set()
 
 	for change in changes:
 		employee, component = change["employee"], change["component"]
@@ -217,6 +241,7 @@ def save_period_input(month: str, changes: str | list) -> dict:
 			frappe.throw(_("{0} punya lebih dari satu Additional Salary {1} di periode ini. Rapikan dari daftar Additional Salary.").format(employee, component))
 		if action in ("cancel", "replace"):
 			frappe.get_doc("Additional Salary", existing[0].name).cancel()
+			cancelled.add(existing[0].name)
 		if action in ("create", "replace"):
 			frappe.get_doc(
 				{
@@ -229,5 +254,9 @@ def save_period_input(month: str, changes: str | list) -> dict:
 					"overwrite_salary_structure_amount": 0,
 				}
 			).submit()
+		if action != "keep":
+			touched_employees.add(employee)
 		result[action] += 1
+	if touched_employees:
+		result["recalculated"] = _recalculate_draft_slips(touched_employees, start, end, cancelled)
 	return dict(result)

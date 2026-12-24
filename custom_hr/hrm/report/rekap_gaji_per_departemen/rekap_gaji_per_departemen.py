@@ -37,6 +37,7 @@ def execute(filters=None):
 		{"fieldname": "basic", "label": _("Pokok"), "fieldtype": "Currency", "options": "currency", "width": 130},
 		{"fieldname": "tunjangan", "label": _("Tunjangan"), "fieldtype": "Currency", "options": "currency", "width": 130},
 		{"fieldname": "lembur", "label": _("Lembur"), "fieldtype": "Currency", "options": "currency", "width": 120},
+		{"fieldname": "lain_lain", "label": _("Lain-lain"), "fieldtype": "Currency", "options": "currency", "width": 120},
 		{"fieldname": "gross", "label": _("Total Bruto"), "fieldtype": "Currency", "options": "currency", "width": 130},
 		{"fieldname": "deduction", "label": _("Potongan"), "fieldtype": "Currency", "options": "currency", "width": 120},
 		{"fieldname": "net", "label": _("Dibayarkan"), "fieldtype": "Currency", "options": "currency", "width": 130},
@@ -96,13 +97,27 @@ def execute(filters=None):
 		key = slip.department or NO_DEPARTMENT
 		bucket = group.setdefault(
 			key,
-			{"employees": 0, "basic": 0.0, "tunjangan": 0.0, "lembur": 0.0, "gross": 0.0, "deduction": 0.0, "net": 0.0},
+			{
+				"employees": 0,
+				"basic": 0.0,
+				"tunjangan": 0.0,
+				"lembur": 0.0,
+				"lain_lain": 0.0,
+				"gross": 0.0,
+				"deduction": 0.0,
+				"net": 0.0,
+			},
 		)
 		bucket["employees"] += 1
 		slip_earnings = earn_map.get(slip.name, {})
+		categorized = 0.0
 		for field, comp_names in COMPONENTS.items():
-			bucket[field] += sum(slip_earnings.get(comp, 0.0) for comp in comp_names)
-		bucket["gross"] += flt(slip.gross_pay)
+			amt = sum(slip_earnings.get(comp, 0.0) for comp in comp_names)
+			bucket[field] += amt
+			categorized += amt
+		gross = flt(slip.gross_pay)
+		bucket["lain_lain"] += flt(gross - categorized, 2)
+		bucket["gross"] += gross
 		bucket["deduction"] += flt(slip.total_deduction)
 		bucket["net"] += flt(slip.net_pay)
 
@@ -110,7 +125,16 @@ def execute(filters=None):
 	for department in sorted(group):
 		rows.append(dict(group[department], department=department, currency="IDR"))
 
-	total = {"employees": 0, "basic": 0.0, "tunjangan": 0.0, "lembur": 0.0, "gross": 0.0, "deduction": 0.0, "net": 0.0}
+	total = {
+		"employees": 0,
+		"basic": 0.0,
+		"tunjangan": 0.0,
+		"lembur": 0.0,
+		"lain_lain": 0.0,
+		"gross": 0.0,
+		"deduction": 0.0,
+		"net": 0.0,
+	}
 	for row in rows:
 		for field in total:
 			total[field] += row[field]

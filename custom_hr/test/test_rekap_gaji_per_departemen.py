@@ -11,7 +11,7 @@ from custom_hr.hrm.report.rekap_gaji_per_departemen import rekap_gaji_per_depart
 class TestRekapGajiPerDepartemen(unittest.TestCase):
 	def test_uses_end_date_between_and_groups_active_ropi_components(self):
 		slips = [
-			frappe._dict(name="SS-1", employee="E1", gross_pay=4500000, total_deduction=200000, net_pay=4300000, department="Produksi"),
+			frappe._dict(name="SS-1", employee="E1", gross_pay=5000000, total_deduction=200000, net_pay=4800000, department="Produksi"),
 			frappe._dict(name="SS-2", employee="E2", gross_pay=3000000, total_deduction=100000, net_pay=2900000, department="Produksi"),
 		]
 		earnings = [
@@ -45,4 +45,9 @@ class TestRekapGajiPerDepartemen(unittest.TestCase):
 		self.assertEqual(dept_row["basic"], 5500000.0)
 		self.assertEqual(dept_row["tunjangan"], 1500000.0)
 		self.assertEqual(dept_row["lembur"], 500000.0)
-		self.assertEqual(dept_row["net"], 7200000.0)
+		self.assertEqual(dept_row["lain_lain"], 500000.0)
+		self.assertEqual(
+			dept_row["basic"] + dept_row["tunjangan"] + dept_row["lembur"] + dept_row["lain_lain"],
+			dept_row["gross"],
+		)
+		self.assertEqual(dept_row["net"], 7700000.0)

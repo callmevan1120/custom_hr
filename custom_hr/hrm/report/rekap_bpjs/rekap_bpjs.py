@@ -15,6 +15,11 @@ DEFAULT_RATES = {
 	"rate_jkk": 0.89,
 	"rate_jkm": 0.3,
 }
+SETTINGS_RATE_KODE_MAP = {
+	"bpjs_kesehatan_perusahaan": "rate_kesehatan",
+	"jkk": "rate_jkk",
+	"jkm": "rate_jkm",
+}
 BPJS_SLIP_COMPONENTS = ("BPJS Kesehatan", "BPJS Ketenagakerjaan", "BPJS Pendapatan")
 
 
@@ -34,9 +39,16 @@ def _health_cap(settings) -> float:
 	return 0.0
 
 
-def _rates_from_filters(filters: dict) -> dict[str, float]:
+def _rates_from_filters(filters: dict, settings=None) -> dict[str, float]:
+	defaults = dict(DEFAULT_RATES)
+	if settings is not None:
+		for row in settings.get("pph21_employer_bpjs") or ():
+			kode = ((row.get("kode") if hasattr(row, "get") else getattr(row, "kode", "")) or "").strip().lower()
+			rate_key = SETTINGS_RATE_KODE_MAP.get(kode)
+			if rate_key:
+				defaults[rate_key] = max(flt(row.get("persen") if hasattr(row, "get") else getattr(row, "persen", 0)), 0.0)
 	rates = {}
-	for key, default in DEFAULT_RATES.items():
+	for key, default in defaults.items():
 		val = filters.get(key)
 		rates[key] = max(flt(default if val in (None, "") else val), 0.0)
 	return rates
@@ -109,7 +121,7 @@ def _fetch_bpjs_details(slip_names: list[str]) -> dict[str, dict[str, float]]:
 def build_report(slips, details_by_slip, settings, filters: dict | None = None):
 	"""Build columns and rows for Rekap BPJS & Pengeluaran Perusahaan."""
 	filters = filters or {}
-	rates = _rates_from_filters(filters)
+	rates = _rates_from_filters(filters, settings=settings)
 	only_participants = bool(cint(filters.get("hanya_peserta_bpjs", 1)))
 	kes_cap = _health_cap(settings)
 
