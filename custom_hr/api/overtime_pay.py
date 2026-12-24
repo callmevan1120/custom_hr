@@ -19,6 +19,7 @@ from frappe import _
 from frappe.utils import cint, flt, get_first_day, get_last_day, getdate
 
 from custom_hr.api.roster import HR_ROLES
+from custom_hr.services.payroll_access import employee_matches_payroll_scope, require_employee_payroll_scope
 
 TIER1_HOURS = 1.0
 TIER1_FACTOR = 1.5
@@ -310,6 +311,8 @@ def collect_month(bulan=None):
 
 	per_employee = {}
 	for (employee, date), row in paid.items():
+		if not employee_matches_payroll_scope(employee):
+			continue
 		hours = row.hours
 		base = _wage_base(employee, date, settings)
 		if base is None:
@@ -365,6 +368,7 @@ def generate_overtime_salary(bulan=None):
 	for row in result["rows"]:
 		if row["amount"] <= 0:
 			continue
+		require_employee_payroll_scope(row["employee"])
 		if _employee_auto_paid_overtime(row["employee"], result["to_date"], types_by_emp.get(row["employee"])):
 			auto_paid_skipped.append(row["employee_name"])
 			continue

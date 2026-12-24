@@ -42,8 +42,8 @@ def blocker(key: tuple, done: set | dict, account: str | None, cost_center: str 
 
 def _create_targets(start, end) -> list[dict]:
 	"""One target per company and payable account: the native Payroll Entry only takes employees of one account."""
-	emp_scope = employee_scope_sql("emp")
-	emp_scope_clause = f"AND {emp_scope}" if emp_scope else ""
+	scope_parts = [cond for cond in (employee_scope_sql("emp"), company_scope_sql("ssa.company")) if cond]
+	scope_clause = "\n\t\t\t".join(f"AND {cond}" for cond in scope_parts)
 	rows = frappe.db.sql(
 		f"""
 		SELECT ssa.company, ssa.payroll_payable_account AS account, COUNT(DISTINCT ssa.employee) AS employees
@@ -52,7 +52,7 @@ def _create_targets(start, end) -> list[dict]:
 		WHERE ssa.docstatus = 1 AND ssa.from_date <= %(end)s
 			AND {LATEST_SSA_SQL}
 			AND (emp.status = 'Active' OR emp.relieving_date >= %(start)s)
-			{emp_scope_clause}
+			{scope_clause}
 		GROUP BY ssa.company, ssa.payroll_payable_account
 		ORDER BY ssa.company, ssa.payroll_payable_account
 		""",

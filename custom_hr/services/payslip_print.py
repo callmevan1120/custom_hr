@@ -124,6 +124,16 @@ def format_number_clean(value) -> str:
 	return f"{val:g}".replace(".", ",")
 
 
+def format_hmm_value(value) -> str:
+	"""Format HRD's H.MM overtime numeric value preserving two minute digits: 2.30 -> '2.30', 4.0 -> '4'."""
+	val = flt(value, 2)
+	if val <= 0:
+		return "0"
+	if val == int(val):
+		return str(int(val))
+	return f"{val:.2f}"
+
+
 def make_qr_data_uri(payload: str, fill_rgb: tuple[int, int, int] = (78, 49, 29)) -> str:
 	"""Render a crisp PNG QR code as a base64 data URI compatible with wkhtmltopdf."""
 	if not payload:
@@ -289,12 +299,21 @@ def payslip_modern_context(doc) -> dict:
 		"tidak absen out": (doc.get("jumlah_tidak_out") or 0, "Hari", True),
 	}
 
+	overtime_names = {"upah lembur", "lembur", "lembur reguler", "lembur holiday", "lembur driver"}
+	earning_rows = list(doc.get("earnings") or ())
+	overtime_row_count = sum(
+		1 for r in earning_rows if (r.get("salary_component") or "").strip().lower() in overtime_names
+	)
+
 	earnings = []
-	for row in doc.get("earnings") or ():
+	for row in earning_rows:
 		comp = (row.get("salary_component") or "").strip()
+		comp_lower = comp.lower()
 		qty_note = ""
-		if comp.lower() == "upah lembur" and lembur_val:
-			qty_note = f"({format_number_clean(lembur_val)} Jam)"
+		if lembur_val and (
+			comp_lower == "upah lembur" or (overtime_row_count == 1 and comp_lower in overtime_names)
+		):
+			qty_note = f"({format_hmm_value(lembur_val)} Jam)"
 		earnings.append(
 			frappe._dict(
 				label=comp,
@@ -359,7 +378,7 @@ def payslip_modern_context(doc) -> dict:
 		hari_kerja_text=f"{format_number_clean(hari_kerja_val)} Hari",
 		hadir_text=format_number_clean(hadir_val),
 		cuti_text=format_number_clean(cuti_val),
-		lembur_text=f"{format_number_clean(lembur_val)} Jam",
+		lembur_text=f"{format_hmm_value(lembur_val)} Jam",
 		earnings=earnings,
 		deductions=deductions,
 		gross_pay_formatted=format_rupiah(doc.get("gross_pay")),

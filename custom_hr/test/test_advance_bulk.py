@@ -178,3 +178,38 @@ class TestAdvanceBulk(unittest.TestCase):
 
 		with patch("frappe.get_all", return_value=[]):
 			self.assertIsNone(svc._default_deduct_component([{}]))
+
+	def test_advance_bulk_enforces_payroll_scope(self):
+		rows = [
+			frappe._dict(name="HR-EAD-PH", employee="EMP-PH", employee_name="Ani", company="PT PH", currency="IDR", posting_date=date(2026, 9, 21), paid_amount=300000, claimed_amount=0),
+			frappe._dict(name="HR-EAD-OUT", employee="EMP-OUT", employee_name="Budi", company="OUTLET A", currency="IDR", posting_date=date(2026, 9, 21), paid_amount=400000, claimed_amount=0),
+		]
+		with patch.object(svc, "employee_matches_payroll_scope", side_effect=lambda emp, company=None: emp == "EMP-OUT"):
+			visible = svc.eligible_advances(rows=rows, scheduled={})
+		self.assertEqual([r["name"] for r in visible], ["HR-EAD-OUT"])
+
+		adv_ph = frappe._dict(
+			doctype="Employee Advance",
+			name="HR-EAD-PH",
+			employee="EMP-PH",
+			employee_name="Ani",
+			company="PT PH",
+			docstatus=1,
+			repay_unclaimed_amount_from_salary=1,
+			paid_amount=300000,
+			claimed_amount=0,
+		)
+		with (
+			patch("frappe.has_permission", return_value=True),
+			patch("frappe.db.get_value", return_value=frappe._dict(name="Kasbon", type="Deduction", disabled=0)),
+			patch.object(svc, "_scheduled_returns", return_value={}),
+			patch("frappe.db.savepoint"),
+			patch("frappe.db.rollback"),
+			patch("frappe.get_doc", return_value=adv_ph),
+			patch.object(svc, "require_employee_payroll_scope", side_effect=frappe.PermissionError("di luar cakupan")),
+			patch.object(svc, "_recalculate_draft_slips", return_value=0),
+		):
+			out = svc.bulk_deduct_from_salary(["HR-EAD-PH"], "Kasbon", "2026-10-25")
+		self.assertEqual(out["created"], [])
+		self.assertEqual(len(out["errors"]), 1)
+		self.assertIn("cakupan", out["errors"][0]["error"])

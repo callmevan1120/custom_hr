@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import frappe
 
-from custom_hr.api.payroll_input import _attendance, period_bounds, plan_cell
+from custom_hr.api.payroll_input import _attendance, _recalculate_draft_slips, period_bounds, plan_cell
 
 
 class TestPayrollInput(unittest.TestCase):
@@ -30,7 +30,7 @@ class TestPayrollInput(unittest.TestCase):
 		self.assertEqual(plan_cell([20000, 30000], 50000), "locked")
 		self.assertEqual(plan_cell([20000, 30000], 0), "locked")
 
-	def test_attendance_summary_prorates_half_day_by_working_hours_over_8(self):
+	def test_attendance_summary_prorates_half_day_and_includes_dihitung_hadir_leave(self):
 		row = frappe._dict(employee="EMP-1", hadir=Decimal("20.43750000"), telat=0, pulang_cepat=0, tidak_out=0)
 		with patch("frappe.db.sql", return_value=[row]) as sql:
 			result = _attendance(["EMP-1"], date(2026, 9, 26), date(2026, 10, 25))
@@ -38,5 +38,23 @@ class TestPayrollInput(unittest.TestCase):
 		self.assertIn("working_hours", query)
 		self.assertIn("missing_checkout", query)
 		self.assertIn("half_day_status", query)
+		self.assertIn("dihitung_hadir", query)
 		self.assertEqual(params["half_day_hours"], 8.0)
 		self.assertEqual(result["EMP-1"].hadir, 20.4375)
+
+	def test_recalculate_draft_slips_clears_cancelled_additional_salary_links_and_saves(self):
+		saved = []
+		slip = frappe._dict(
+			earnings=[frappe._dict(additional_salary="ADS-OLD"), frappe._dict(additional_salary="ADS-KEEP")],
+			deductions=[frappe._dict(additional_salary="ADS-OLD")],
+		)
+		slip.set = lambda field, val: slip.__setitem__(field, val)
+		slip.save = lambda: saved.append("saved")
+		with (
+			patch("frappe.get_all", return_value=["SS-DRAFT-1"]),
+			patch("frappe.get_doc", return_value=slip),
+		):
+			count = _recalculate_draft_slips({"EMP-1"}, date(2026, 9, 26), date(2026, 10, 25), {"ADS-OLD"})
+		self.assertEqual((count, saved), (1, ["saved"]))
+		self.assertEqual([r.additional_salary for r in slip.earnings], ["ADS-KEEP"])
+		self.assertEqual(slip.deductions, [])

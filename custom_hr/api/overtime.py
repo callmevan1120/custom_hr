@@ -7,10 +7,16 @@ everyone else only sees requests of outlets where they are an approver, or that 
 import frappe
 
 from custom_hr.api.roster import HR_ROLES
+from custom_hr.services.payroll_access import SCOPE_OUTLET, SCOPE_PH, user_payroll_scope
 
 
 def get_permission_query_conditions(user=None, doctype="Overtime Request"):
 	user = user or frappe.session.user
+	scope = user_payroll_scope(user)
+	if scope == SCOPE_OUTLET:
+		return f"COALESCE(`tab{doctype}`.`outlet`, '') != ''"
+	if scope == SCOPE_PH:
+		return f"COALESCE(`tab{doctype}`.`outlet`, '') = ''"
 	if _sees_all(user):
 		return ""
 	me = frappe.db.escape(user)
@@ -42,9 +48,13 @@ def has_permission(doc, ptype="read", user=None, debug=False):
 	and its creator. Creating is checked by OvertimeRequest.guard_create_access.
 	"""
 	user = user or frappe.session.user
-	if _sees_all(user):
-		return True
 	if not hasattr(doc, "get"):
+		return True
+	scope = user_payroll_scope(user)
+	if scope in (SCOPE_OUTLET, SCOPE_PH):
+		has_outlet = bool((doc.get("outlet") or "").strip())
+		return has_outlet if scope == SCOPE_OUTLET else not has_outlet
+	if _sees_all(user):
 		return True
 	outlet = doc.get("outlet")
 	if outlet:

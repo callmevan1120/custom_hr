@@ -30,6 +30,57 @@ class TestPayslipModern(unittest.TestCase):
 		self.assertEqual(svc.format_rupiah(-50000), "-Rp 50.000")
 		self.assertEqual(svc.format_number_clean(22.0), "22")
 		self.assertEqual(svc.format_number_clean(4.5), "4,5")
+		self.assertEqual(svc.format_hmm_value(0), "0")
+		self.assertEqual(svc.format_hmm_value(4.0), "4")
+		self.assertEqual(svc.format_hmm_value(2.3), "2.30")
+		self.assertEqual(svc.format_hmm_value(1.05), "1.05")
+
+	def test_overtime_hmm_formatting_and_split_overtime_rows(self):
+		settings = frappe._dict(disable_rounded_total=1, pph21_ptkp_map=[])
+		emp = frappe._dict(employee_number="1001", department="Produksi", designation="Staff")
+
+		single_ot = frappe._dict(
+			name="SS-OT-1",
+			employee="EMP-1",
+			employee_name="Andi",
+			company="PT. JUARA ROTI INDONESIA",
+			start_date=datetime.date(2026, 12, 1),
+			end_date=datetime.date(2026, 12, 25),
+			hari_kerja=22,
+			jumlah_hadir=22,
+			jam_lembur=2.3,
+			gross_pay=3_050_000,
+			total_deduction=0,
+			net_pay=3_050_000,
+			earnings=[
+				frappe._dict(salary_component="Gaji Pokok", amount=3_000_000),
+				frappe._dict(salary_component="Lembur Reguler", amount=50_000),
+			],
+			deductions=[],
+		)
+		split_ot = frappe._dict(
+			single_ot,
+			earnings=[
+				frappe._dict(salary_component="Gaji Pokok", amount=3_000_000),
+				frappe._dict(salary_component="Lembur Reguler", amount=30_000),
+				frappe._dict(salary_component="Lembur Holiday", amount=20_000),
+			],
+		)
+		with (
+			patch.object(frappe.db, "get_value", return_value=emp),
+			patch.object(frappe, "get_cached_doc", return_value=settings),
+			patch.object(svc, "_company_address_and_contact", return_value=("", "")),
+			patch.object(svc, "_logo_for_company", return_value=""),
+			patch.object(svc, "_leave_days_count", return_value=0.0),
+		):
+			ctx_single = svc.payslip_modern_context(single_ot)
+			ctx_split = svc.payslip_modern_context(split_ot)
+
+		self.assertEqual(ctx_single.lembur_text, "2.30 Jam")
+		self.assertEqual(ctx_single.earnings[1].qty_note, "(2.30 Jam)")
+		self.assertEqual(ctx_split.lembur_text, "2.30 Jam")
+		self.assertEqual(ctx_split.earnings[1].qty_note, "")
+		self.assertEqual(ctx_split.earnings[2].qty_note, "")
 
 	def test_make_qr_data_uri_produces_png_data_uri(self):
 		uri = svc.make_qr_data_uri("SLIP:TEST-001|THP:Rp 4.138.000")

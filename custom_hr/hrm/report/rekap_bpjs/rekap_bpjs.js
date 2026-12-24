@@ -44,7 +44,7 @@ frappe.query_reports["Rekap BPJS"] = {
 			label: __("BPJS Kesehatan (%)"),
 			fieldtype: "Float",
 			precision: 2,
-			default: 4.0,
+			placeholder: __("Payroll Settings"),
 		},
 		{
 			fieldname: "rate_jht",
@@ -58,14 +58,14 @@ frappe.query_reports["Rekap BPJS"] = {
 			label: __("BPJS TK - JKK (%)"),
 			fieldtype: "Float",
 			precision: 2,
-			default: 0.89,
+			placeholder: __("Payroll Settings"),
 		},
 		{
 			fieldname: "rate_jkm",
 			label: __("BPJS TK - JKM (%)"),
 			fieldtype: "Float",
 			precision: 2,
-			default: 0.3,
+			placeholder: __("Payroll Settings"),
 		},
 	],
 };

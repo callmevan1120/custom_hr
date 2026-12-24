@@ -100,3 +100,22 @@ class TestRekapBpjsReport(unittest.TestCase):
 		self.assertEqual(all_slips[1]["total_bpjs_perusahaan"], 0.0)
 		self.assertEqual(all_slips[2]["total_bpjs_perusahaan"], 0.0)
 		self.assertEqual(all_slips[2]["pengeluaran_perusahaan"], 1800000.0)
+
+	def test_reads_employer_bpjs_rates_from_payroll_settings_when_filter_blank(self):
+		settings = _settings()
+		settings.pph21_employer_bpjs = [
+			frappe._dict(kode="bpjs_kesehatan_perusahaan", persen=4.0, batas_atas=12000000.0),
+			frappe._dict(kode="jkk", persen=0.24, batas_atas=0.0),
+			frappe._dict(kode="jkm", persen=0.3, batas_atas=0.0),
+		]
+		slips = [self._slip(dasar_bpjs=5000000.0, gross_pay=5500000.0)]
+		details = {"SS-BPJS-1": {"_has_bpjs_row": 1.0, "BPJS Kesehatan": 50000.0, "BPJS Ketenagakerjaan": 100000.0}}
+
+		cols, rows = rpt.build_report(slips, details, settings, filters={})
+		jkk_col = next(c for c in cols if c["fieldname"] == "bpjs_tk_jkk")
+		self.assertIn("0.24%", jkk_col["label"])
+		self.assertEqual(rows[0]["bpjs_tk_jkk"], 12000.0)
+
+		# Explicit filter value still overrides Payroll Settings.
+		_cols2, rows_override = rpt.build_report(slips, details, settings, filters={"rate_jkk": 0.89})
+		self.assertEqual(rows_override[0]["bpjs_tk_jkk"], 44500.0)

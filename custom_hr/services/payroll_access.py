@@ -608,6 +608,8 @@ def setup_payroll_roles_and_permissions() -> None:
 	# Ensure Payroll Settings has read permission (single doctype, no select needed)
 	for role in PAYROLL_ROLES:
 		_ensure_role_perms("Payroll Settings", role, {"read": 1})
+		# Payroll PH/Outlet need read+report on Overtime Request to run Rekap Lembur (row-scoped in api/overtime.py).
+		_ensure_role_perms("Overtime Request", role, {"read": 1, "report": 1, "export": 1})
 
 	# Ensure custom Payroll Pages & Reports include both roles in DB as well
 	for page_name in ("payroll-period-input", "payroll-thr"):
@@ -622,12 +624,20 @@ def setup_payroll_roles_and_permissions() -> None:
 			if changed:
 				page.save(ignore_permissions=True)
 
-	for report_name in ("Rekap BPJS", "Rekap Gaji Format Sheet", "Rekap Gaji per Departemen", "Rekap PPh 21"):
+	scoped_reports = {
+		"Rekap BPJS": PAYROLL_ROLES,
+		"Rekap Gaji Format Sheet": PAYROLL_ROLES,
+		"Rekap Gaji per Departemen": PAYROLL_ROLES,
+		"Rekap PPh 21": PAYROLL_ROLES,
+		"Rekap Lembur Outlet": (ROLE_PAYROLL_OUTLET,),
+		"Rekap Lembur PH": (ROLE_PAYROLL_PH,),
+	}
+	for report_name, roles in scoped_reports.items():
 		if frappe.db.exists("Report", report_name):
 			rep = frappe.get_doc("Report", report_name)
 			existing_roles = {r.role for r in rep.roles}
 			changed = False
-			for role in PAYROLL_ROLES:
+			for role in roles:
 				if role not in existing_roles:
 					rep.append("roles", {"role": role})
 					changed = True

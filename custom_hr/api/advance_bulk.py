@@ -9,6 +9,7 @@ from frappe.utils import add_months, flt, getdate
 from hrms.hr.doctype.employee_advance.employee_advance import create_return_through_additional_salary
 
 from custom_hr.api.payroll_input import CUTOFF_DAY
+from custom_hr.services.payroll_access import employee_matches_payroll_scope, require_employee_payroll_scope
 
 
 def _require() -> None:
@@ -92,6 +93,8 @@ def eligible_advances(rows: list | None = None, scheduled: dict[str, float] | No
 
 	eligible = []
 	for row in rows:
+		if not employee_matches_payroll_scope(row.employee, company=row.get("company")):
+			continue
 		sched = flt(scheduled.get(row.name), 2)
 		remaining = _remaining_balance(row, sched)
 		if remaining <= 0:
@@ -202,6 +205,7 @@ def bulk_deduct_from_salary(advances: str | list, salary_component: str, payroll
 		frappe.db.savepoint(sp)
 		try:
 			adv = frappe.get_doc("Employee Advance", adv_name)
+			require_employee_payroll_scope(adv.employee, company=adv.company)
 			if adv.docstatus != 1 or not adv.repay_unclaimed_amount_from_salary:
 				frappe.throw(_("{0} belum berstatus Paid dengan Repay Unclaimed Amount from Salary.").format(adv_name))
 			remaining = _remaining_balance(adv, flt(scheduled.get(adv_name)))
