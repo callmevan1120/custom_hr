@@ -58,6 +58,8 @@ OPTIMIZED_LAYOUT = (
 	_link("Laporan Attendance", "Report", "Laporan Attendance"),
 	_link("Rekap Perjalanan Dinas", "Report", "Rekap Perjalanan Dinas"),
 	_link("Laporan Lembur", "Report", "Laporan Lembur"),
+	_link("Rekap Lembur Outlet", "Report", "Rekap Lembur Outlet"),
+	_link("Rekap Lembur PH", "Report", "Rekap Lembur PH"),
 	_link("Perhitungan Lembur", "Report", "Perhitungan Lembur"),
 	_link("Rekap Gaji", "Report", "Rekap Gaji per Departemen"),
 	_section("Grooming", "camera"),
@@ -80,8 +82,9 @@ OPTIMIZED_LAYOUT = (
 MANAGED_LINK_KEYS = {
 	(row["link_type"], row["link_to"]) for row in OPTIMIZED_LAYOUT if row["type"] == "Link"
 } | {
-	# Replace legacy custom Perjalanan Dinas sidebar link with native Travel Request.
+	# Replace legacy custom Perjalanan Dinas sidebar link with native Travel Request, and remove combined Rekap Lembur.
 	("DocType", "Perjalanan Dinas"),
+	("Report", "Rekap Lembur"),
 }
 MANAGED_SECTIONS = {
 	"Absensi & Grooming",

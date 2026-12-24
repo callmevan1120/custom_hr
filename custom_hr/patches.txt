@@ -52,3 +52,4 @@ custom_hr.patches.optimize_hrm_sidebar
 custom_hr.patches.make_overtime_request_submittable
 custom_hr.patches.unmount_hrm_dock
 custom_hr.patches.setup_native_travel_request
+custom_hr.patches.add_rekap_lembur_sidebar
