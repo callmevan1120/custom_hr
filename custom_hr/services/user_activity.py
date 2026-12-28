@@ -9,7 +9,7 @@ from urllib.parse import unquote
 import frappe
 from frappe.utils import add_days, cint, now_datetime
 
-DEFAULT_RETENTION_DAYS = 180
+DEFAULT_RETENTION_DAYS = 90
 MAX_JSON_BYTES = 16000
 MAX_STRING_LEN = 1200
 MAX_LIST_ITEMS = 30
@@ -84,15 +84,26 @@ NOISY_READ_METHODS = frozenset(
 		"frappe.desk.reportview.get_count",
 		"frappe.desk.search.search_link",
 		"frappe.desk.form.load.getdoc",
+		"frappe.desk.form.load.getdoctype",
+		"frappe.desk.form.load.get_docinfo",
+		"frappe.desk.form.utils.validate_link",
+		"frappe.desk.link_preview.get_preview_data",
 		"frappe.desk.notifications.get_notifications",
 		"frappe.desk.desktop.get_workspace_sidebar_items",
+		"frappe.desk.desktop.get_wspace_sidebar_items",
+		"frappe.desk.desktop.get_desktop_page",
 		"frappe.desk.listview.get_list_settings",
+		"frappe.desk.query_report.run",
+		"frappe.desk.query_report.get_script",
 		"frappe.client.get_list",
 		"frappe.client.get_count",
 		"frappe.client.get_value",
 		"frappe.client.get",
+		"frappe.client.get_doc_permissions",
+		"frappe.client.validate_link",
 		"frappe.core.doctype.user.user.get_all_roles",
 		"frappe.model.db_query.get_list",
+		"frappe.model.workflow.get_transitions",
 		"frappe.realtime.get_user_info",
 		"frappe.desk.page.setup_wizard.setup_wizard.load_messages",
 		"frappe.translate.get_all_translations",
@@ -112,12 +123,66 @@ NOISY_READ_METHODS = frozenset(
 	}
 )
 
+# Short RPC method name patterns that are read-only fetches (often sent as POST by Frappe Desk & frappe-ui).
+READ_ONLY_SHORT_PREFIXES = (
+	"get_",
+	"list_",
+	"fetch_",
+	"search_",
+	"are_",
+	"is_",
+	"has_",
+	"can_",
+	"check_",
+	"preview_",
+	"load_",
+	"count_",
+	"validate_link",
+)
+READ_ONLY_SHORT_SUFFIXES = (
+	"_query",
+	"_summary",
+	"_status",
+	"_context",
+	"_options",
+	"_filters",
+	"_timeline",
+	"_gallery",
+	"_preview",
+)
+READ_ONLY_SHORT_EXACT = frozenset(
+	{
+		"get",
+		"getdoc",
+		"getdoctype",
+		"get_data",
+		"get_list",
+		"get_value",
+		"get_count",
+		"search_link",
+		"has_permission",
+		"run",
+		"compare",
+		"preflight",
+		"ping",
+	}
+)
+
 TRACKED_GET_METHODS = frozenset(
 	{
 		"custom_hr.api.checkin.validate_checkin_location",
+		"custom_hr.services.rekap_lembur.export_rekap_lembur_excel",
+		"custom_hr.api.payroll_thr.export_thr_excel",
 		"frappe.desk.query_report.export_query",
 		"frappe.utils.print_format.download_pdf",
 		"hrms.api._download_pdf",
+	}
+)
+
+# Read/check actions that should only be persisted when they produce a Warning or Error (never routine HTTP 200 Info).
+ISSUE_ONLY_ACTIONS = frozenset(
+	{
+		"custom_hr.api.checkin.validate_checkin_location",
 	}
 )
 
@@ -261,6 +326,25 @@ def extract_action(path: str, form_dict: dict | None = None) -> str:
 	return path or ""
 
 
+def is_read_only_action(action: str) -> bool:
+	act = (action or "").strip()
+	if not act:
+		return True
+	if act in TRACKED_GET_METHODS:
+		return False
+	if act in NOISY_READ_METHODS:
+		return True
+	# REST resource/document endpoints (POST/PUT/PATCH/DELETE) are real document mutations, not read RPCs.
+	if act.startswith(("resource:", "document:")):
+		return False
+	short = act.rsplit(".", 1)[-1].lower()
+	if short in READ_ONLY_SHORT_EXACT:
+		return True
+	if short.startswith(READ_ONLY_SHORT_PREFIXES) or short.endswith(READ_ONLY_SHORT_SUFFIXES):
+		return True
+	return False
+
+
 def should_capture_request(http_method: str, path: str, action: str, status_code: int) -> bool:
 	method = (http_method or "").upper()
 	if method in ("OPTIONS", "HEAD"):
@@ -276,7 +360,7 @@ def should_capture_request(http_method: str, path: str, action: str, status_code
 	if action in TRACKED_GET_METHODS:
 		return True
 	if method in ("POST", "PUT", "PATCH", "DELETE"):
-		if action in NOISY_READ_METHODS:
+		if is_read_only_action(action):
 			return False
 		return path.startswith("/api/") or bool(action)
 	return False
@@ -1141,6 +1225,8 @@ def after_request(response=None, request=None) -> None:
 			error_type=resp_info["error_type"],
 			response_summary=resp_info["summary_data"],
 		)
+		if action in ISSUE_ONLY_ACTIONS and level == "Info" and status_code < 400:
+			return
 		source = detect_source(
 			path=path,
 			referer=referer,
