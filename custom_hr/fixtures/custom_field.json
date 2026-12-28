@@ -2595,6 +2595,32 @@
  },
  {
   "doctype": "Custom Field",
+  "dt": "Leave Type",
+  "name": "Leave Type-perbolehkan_backdate",
+  "fieldname": "perbolehkan_backdate",
+  "fieldtype": "Check",
+  "label": "Perbolehkan Backdate",
+  "default": "0",
+  "insert_after": "hanya_department",
+  "in_list_view": 1,
+  "module": "HRM",
+  "description": "Jika dicentang, karyawan boleh mengajukan tanggal yang sudah lewat (misal untuk Sakit). Jika tidak dicentang, tanggal sebelum batas minimal dinonaktifkan di kalender."
+ },
+ {
+  "doctype": "Custom Field",
+  "dt": "Leave Type",
+  "name": "Leave Type-min_hari_sebelum",
+  "fieldname": "min_hari_sebelum",
+  "fieldtype": "Int",
+  "label": "Minimal Pengajuan Sebelum Mulai (Hari)",
+  "default": "0",
+  "insert_after": "perbolehkan_backdate",
+  "depends_on": "eval:!doc.perbolehkan_backdate",
+  "module": "HRM",
+  "description": "Minimal hari kalender sebelum tanggal mulai izin (contoh: 7 = minimal H-7). Isi 0 jika boleh diajukan pada hari-H."
+ },
+ {
+  "doctype": "Custom Field",
   "dt": "Employee Checkin",
   "name": "Employee Checkin-perjalanan_dinas",
   "fieldname": "perjalanan_dinas",

@@ -76,10 +76,70 @@ class TestUserActivityAudit(unittest.TestCase):
 		self.assertFalse(should_capture_request("POST", "/api/method/custom_hr.api.user_activity.log_client_event", "custom_hr.api.user_activity.log_client_event", 200))
 		self.assertFalse(should_capture_request("GET", "/api/method/custom_hr.api.user_activity.get_user_activity_timeline", "custom_hr.api.user_activity.get_user_activity_timeline", 200))
 
-		self.assertTrue(should_capture_request("POST", "/api/method/custom_hr.api.face.face_checkin", "custom_hr.api.face.face_checkin", 200))
-		self.assertTrue(should_capture_request("GET", "/api/method/custom_hr.api.checkin.get_checkin_context", "custom_hr.api.checkin.get_checkin_context", 403))
-		self.assertTrue(should_capture_request("POST", "/api/method/frappe.desk.form.save.savedocs", "frappe.desk.form.save.savedocs", 417))
-		self.assertTrue(should_capture_request("GET", "/api/method/custom_hr.api.checkin.validate_checkin_location", "custom_hr.api.checkin.validate_checkin_location", 200))
+		# Read-only RPCs sent over POST by PWA/Desk must be skipped on HTTP 200
+		for noisy in (
+			"hrms.api.get_current_user_info",
+			"hrms.api.get_workflow",
+			"hrms.api.are_push_notifications_enabled",
+			"frappe.client.get_doc_permissions",
+			"frappe.desk.query_report.run",
+			"frappe.desk.query_report.get_script",
+			"frappe.model.workflow.get_transitions",
+			"frappe.model.workflow.can_cancel_document",
+			"custom_hr.api.get_employee_checkin_gallery",
+			"custom_hr.api.roster.list_outlets",
+			"custom_hr.services.payroll_access.payroll_company_query",
+			"custom_hr.api.payroll_match.compare",
+		):
+			with self.subTest(noisy=noisy):
+				self.assertFalse(should_capture_request("POST", f"/api/method/{noisy}", noisy, 200))
+				# Any read RPC returning HTTP >= 400 is still captured!
+				self.assertTrue(should_capture_request("POST", f"/api/method/{noisy}", noisy, 500))
+
+		# Real write actions, auth, exports, and REST mutations remain captured
+		for important in (
+			("POST", "/api/method/login", "login", 200),
+			("POST", "/api/method/logout", "logout", 200),
+			("POST", "/api/method/custom_hr.api.face.face_checkin", "custom_hr.api.face.face_checkin", 200),
+			("POST", "/api/method/custom_hr.api.checkin.submit_checkin", "custom_hr.api.checkin.submit_checkin", 200),
+			("POST", "/api/method/custom_hr.api.leave.create_leave_with_attachments", "custom_hr.api.leave.create_leave_with_attachments", 200),
+			("POST", "/api/method/custom_hr.api.leave_calendar.decide_approval", "custom_hr.api.leave_calendar.decide_approval", 200),
+			("POST", "/api/method/frappe.model.workflow.apply_workflow", "frappe.model.workflow.apply_workflow", 200),
+			("POST", "/api/method/frappe.desk.form.save.savedocs", "frappe.desk.form.save.savedocs", 200),
+			("POST", "/api/resource/Leave Application", "resource:Leave Application", 200),
+			("GET", "/api/method/custom_hr.api.checkin.get_checkin_context", "custom_hr.api.checkin.get_checkin_context", 403),
+			("POST", "/api/method/frappe.desk.form.save.savedocs", "frappe.desk.form.save.savedocs", 417),
+			("GET", "/api/method/custom_hr.api.checkin.validate_checkin_location", "custom_hr.api.checkin.validate_checkin_location", 200),
+			("GET", "/api/method/custom_hr.services.rekap_lembur.export_rekap_lembur_excel", "custom_hr.services.rekap_lembur.export_rekap_lembur_excel", 200),
+		):
+			with self.subTest(important=important):
+				self.assertTrue(should_capture_request(*important))
+
+	def test_after_request_skips_valid_location_check_but_logs_rejected_location(self):
+		from custom_hr.services import user_activity as ua
+
+		req = SimpleNamespace(
+			path="/api/method/custom_hr.api.checkin.validate_checkin_location",
+			method="GET",
+			headers={"Referer": "https://hr.example.com/hrms/home", "User-Agent": "Chrome/125"},
+			after_response=None,
+		)
+		ok_resp = _FakeResponse({"message": {"valid": True, "distance": 4.2}}, status_code=200)
+		bad_resp = _FakeResponse({"message": {"valid": False, "reason": "Diluar radius"}}, status_code=200)
+
+		with (
+			patch.object(ua, "_table_ready", return_value=True),
+			patch.object(ua, "record_activity_entry") as recorder,
+			patch.object(ua, "_resolve_employee_for_user", return_value=("EMP-1", "Budi")),
+		):
+			ua.after_request(response=ok_resp, request=req)
+			recorder.assert_not_called()
+
+			ua.after_request(response=bad_resp, request=req)
+			recorder.assert_called_once()
+			entry = recorder.call_args.args[0]
+			self.assertEqual(entry["level"], "Warning")
+			self.assertEqual(entry["category"], "Location")
 
 	def test_is_hrm_request_restricts_scope_to_hrm_and_hrms(self):
 		hrm_dts = frozenset({"Employee", "Attendance", "Leave Application", "Salary Slip", "Overtime Request", "Grooming Check"})
