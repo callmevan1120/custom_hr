@@ -230,7 +230,10 @@ doc_events = {
 		"after_rename": "custom_hr.services.outlet_checkin.sync_snapshot_on_rename",
 	},
 	"Leave Type": {
-		"validate": "custom_hr.services.leave_auto_allocation.validate_leave_type",
+		"validate": [
+			"custom_hr.services.leave_auto_allocation.validate_leave_type",
+			"custom_hr.services.leave_date_policy.validate_leave_type_date_policy",
+		],
 		"on_update": "custom_hr.services.leave_auto_allocation.on_leave_type_update",
 	},
 	"Payroll Entry": {
@@ -485,6 +488,8 @@ fixtures = [
 					"Overtime Type-hanya_department",
 					"Leave Type-berlaku_untuk",
 					"Leave Type-hanya_department",
+					"Leave Type-perbolehkan_backdate",
+					"Leave Type-min_hari_sebelum",
 					"Employee Checkin-perjalanan_dinas",
 					"Attendance-perjalanan_dinas",
 					"Employee Checkin-travel_request",

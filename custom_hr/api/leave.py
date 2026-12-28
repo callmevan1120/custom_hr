@@ -103,6 +103,8 @@ def create_leave_with_attachments(doc, attachments) -> dict:
 	payload["doctype"] = "Leave Application"
 	leave_doc = frappe.get_doc(payload)
 	leave_doc.flags.defer_submit_until_attachment = True
+	# Mobile PWA is employee self-service: always enforce Leave Type backdate & lead-day rules.
+	leave_doc.flags.enforce_leave_date_policy = True
 	leave_doc.insert()
 
 	for filename, file_bytes in prepared:

@@ -805,10 +805,16 @@ function validateMandatoryFields() {
 			errorFields.length > 1 ? __("fields are mandatory") : __("field is mandatory")
 		}`
 		return false
-	} else {
-		formErrorMessage.value = ""
-		return true
 	}
+
+	const invalidField = props.fields.find((field) => !field.hidden && field.error_message)
+	if (invalidField) {
+		formErrorMessage.value = invalidField.error_message
+		return false
+	}
+
+	formErrorMessage.value = ""
+	return true
 }
 
 async function handleDocUpdate(action) {

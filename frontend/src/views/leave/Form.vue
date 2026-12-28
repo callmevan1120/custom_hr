@@ -90,6 +90,7 @@ const formFields = createResource({
 		leaveApprovalDetails.reload()
 		leaveTypes.reload()
 		hourlyLeaveTypes.reload()
+		leaveDatePolicies.reload()
 	},
 })
 formFields.reload()
@@ -102,6 +103,13 @@ const hourlyLeaveTypes = createResource({
 	url: "custom_hr.services.hourly_leave.get_hourly_leave_types",
 	onSuccess() {
 		setHourly()
+	},
+})
+
+const leaveDatePolicies = createResource({
+	url: "custom_hr.services.leave_date_policy.get_leave_type_date_policies",
+	onSuccess() {
+		applyLeaveDatePolicy()
 	},
 })
 
@@ -139,7 +147,10 @@ watch(
 )
 watch(
 	() => leaveApplication.value.leave_type,
-	(leave_type) => setLeaveBalance(leave_type)
+	(leave_type) => {
+		setLeaveBalance(leave_type)
+		applyLeaveDatePolicy()
+	}
 )
 
 watch(
@@ -180,6 +191,7 @@ watch(
 watch(
 	() => [leaveApplication.value.from_date, leaveApplication.value.to_date],
 	([from_date, to_date]) => {
+		updateToDateMin()
 		validateDates(from_date, to_date)
 		setHalfDayDateRange()
 		setTotalLeaveDays()
@@ -226,15 +238,79 @@ function setFormReadOnly() {
 	formFields.data.map((field) => (field.read_only = true))
 }
 
+function getSelectedDatePolicy() {
+	const leave_type = leaveApplication.value.leave_type
+	if (!leave_type) return null
+	return leaveDatePolicies.data?.policies?.[leave_type] || null
+}
+
+function updateToDateMin() {
+	if (!formFields.data || props.id) return
+	const to_date_field = formFields.data.find((field) => field.fieldname === "to_date")
+	if (!to_date_field) return
+	const policy = getSelectedDatePolicy()
+	const minFrom = policy?.min_date || undefined
+	const from_date = leaveApplication.value.from_date
+	if (from_date && (!minFrom || from_date >= minFrom)) {
+		to_date_field.minDate = from_date
+	} else {
+		to_date_field.minDate = minFrom
+	}
+}
+
+function applyLeaveDatePolicy() {
+	if (!formFields.data || props.id) return
+	const from_date_field = formFields.data.find((field) => field.fieldname === "from_date")
+	if (!from_date_field) return
+
+	const policy = getSelectedDatePolicy()
+	const minDate = policy?.min_date || undefined
+	from_date_field.minDate = minDate
+
+	if (minDate) {
+		if (leaveApplication.value.from_date && leaveApplication.value.from_date < minDate) {
+			leaveApplication.value.from_date = ""
+		}
+		if (leaveApplication.value.to_date && leaveApplication.value.to_date < minDate) {
+			leaveApplication.value.to_date = ""
+		}
+		if (leaveApplication.value.half_day_date && leaveApplication.value.half_day_date < minDate) {
+			leaveApplication.value.half_day_date = ""
+		}
+	}
+
+	updateToDateMin()
+	validateDates(leaveApplication.value.from_date, leaveApplication.value.to_date)
+}
+
 function validateDates(from_date, to_date) {
-	if (!(from_date && to_date)) return
-
-	const error_message =
-		from_date > to_date ? __("To Date cannot be before From Date") : ""
-
+	if (!formFields.data) return
 	const from_date_field = formFields.data.find(
 		(field) => field.fieldname === "from_date"
 	)
+	if (!from_date_field) return
+
+	let error_message = ""
+	const policy = !props.id ? getSelectedDatePolicy() : null
+	const minDate = policy?.min_date || ""
+
+	if (from_date && minDate && from_date < minDate) {
+		const minLabel = dayjs(minDate).format("DD-MM-YYYY")
+		error_message =
+			policy.min_hari_sebelum > 0
+				? __("Pengajuan {0} minimal {1} hari sebelumnya (paling cepat {2})", [
+						leaveApplication.value.leave_type,
+						policy.min_hari_sebelum,
+						minLabel,
+				  ])
+				: __("Pengajuan {0} tidak diperbolehkan backdate. Pilih tanggal {1} atau setelahnya", [
+						leaveApplication.value.leave_type,
+						minLabel,
+				  ])
+	} else if (from_date && to_date && from_date > to_date) {
+		error_message = __("To Date cannot be before From Date")
+	}
+
 	from_date_field.error_message = error_message
 }
 
@@ -366,6 +442,7 @@ function areValuesSet() {
 }
 
 function validateForm() {
+	validateDates(leaveApplication.value.from_date, leaveApplication.value.to_date)
 	setHalfDayDate(leaveApplication.value.half_day)
 	leaveApplication.value.employee = currEmployee.value
 }

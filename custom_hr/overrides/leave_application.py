@@ -4,6 +4,12 @@ from frappe.utils import cint, formatdate, get_link_to_form, getdate
 from hrms.hr.doctype.leave_application.leave_application import (
 	AttendanceAlreadyMarkedError,
 	LeaveApplication,
+	is_lwp,
+)
+
+from custom_hr.services.leave_date_policy import (
+	get_leave_type_date_policy,
+	validate_leave_application_dates,
 )
 
 ATTACHMENT_EXEMPT_WORKFLOW_STATES = frozenset({"", "Open", "Rejected", "Cancelled", "Rejected (Draft Lama)"})
@@ -55,6 +61,20 @@ def prevent_removing_last_leave_attachment(doc, method=None) -> None:
 
 class CustomLeaveApplication(LeaveApplication):
 	"""Izin per jam keeps attendance untouched; reason and attachment are mandatory on submissions."""
+
+	def validate_dates(self):
+		policy = get_leave_type_date_policy(self.get("leave_type"))
+		if policy.perbolehkan_backdate:
+			# Per-Leave-Type backdate permission overrides HR Settings' global backdate block.
+			if self.from_date and self.to_date and (getdate(self.to_date) < getdate(self.from_date)):
+				frappe.throw(_("To date cannot be before from date"))
+			self.validate_half_day_date()
+			if not is_lwp(self.leave_type):
+				self.validate_dates_across_allocation()
+				self.validate_back_dated_application()
+		else:
+			super().validate_dates()
+		validate_leave_application_dates(self)
 
 	def validate(self):
 		super().validate()

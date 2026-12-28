@@ -74,3 +74,12 @@ test("FormView waits for attachment uploads before confirming success and surfac
 	assert.match(formView, /if \(failed\) \{[\s\S]*?lampiran gagal diunggah/)
 	assert.match(composables, /reader\.onerror = \(error\) => reject\(error\)/)
 })
+
+test("leave form locks disallowed calendar dates via minDate per Leave Type and FormView blocks invalid fields", () => {
+	assert.match(source, /url:\s*"custom_hr\.services\.leave_date_policy\.get_leave_type_date_policies"/)
+	assert.match(source, /from_date_field\.minDate = minDate/)
+	assert.match(source, /to_date_field\.minDate = /)
+	assert.match(source, /leaveApplication\.value\.from_date < minDate/)
+	assert.match(formView, /const invalidField = props\.fields\.find\(\(field\) => !field\.hidden && field\.error_message\)/)
+	assert.match(formField, /:min="props\.minDate"/)
+})
