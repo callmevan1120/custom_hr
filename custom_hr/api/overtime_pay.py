@@ -18,7 +18,6 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, get_first_day, get_last_day, getdate
 
-from custom_hr.api.roster import HR_ROLES
 from custom_hr.services.payroll_access import employee_matches_payroll_scope, require_employee_payroll_scope
 
 TIER1_HOURS = 1.0
@@ -26,9 +25,9 @@ TIER1_FACTOR = 1.5
 TIER2_FACTOR = 2.0
 
 
-def _require_hr():
-	if not set(HR_ROLES) & set(frappe.get_roles()):
-		frappe.throw(_("Hanya HR yang dapat menjalankan aksi ini"), frappe.PermissionError)
+def _require_hr(ptype: str = "read"):
+	if not frappe.has_permission("Additional Salary", ptype):
+		frappe.throw(_("Anda tidak memiliki izin payroll untuk menjalankan aksi ini."), frappe.PermissionError)
 
 
 def _month_bounds(bulan=None):
@@ -349,15 +348,15 @@ def collect_month(bulan=None):
 
 @frappe.whitelist()
 def preview_overtime_pay(bulan=None):
-	_require_hr()
+	_require_hr("read")
 	return collect_month(bulan)["rows"]
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def generate_overtime_salary(bulan=None):
 	"""Draft Additional Salary per karyawan; draft lama bulan yang sama
 	diganti, yang sudah submitted atau sudah otomatis dibayar di Salary Slip dilewati."""
-	_require_hr()
+	_require_hr("create")
 	result = collect_month(bulan)
 	component = result["overtime_salary_component"]
 	if not component:
@@ -384,9 +383,8 @@ def generate_overtime_salary(bulan=None):
 			"Additional Salary",
 			filters={**period, "docstatus": 0},
 			pluck="name",
-			ignore_permissions=True,
 		):
-			frappe.delete_doc("Additional Salary", name, ignore_permissions=True)
+			frappe.delete_doc("Additional Salary", name)
 
 		doc = frappe.new_doc("Additional Salary")
 		doc.employee = row["employee"]
@@ -394,7 +392,7 @@ def generate_overtime_salary(bulan=None):
 		doc.amount = row["amount"]
 		doc.payroll_date = result["to_date"]
 		doc.overwrite_salary_structure_amount = 1
-		doc.insert(ignore_permissions=True)
+		doc.insert()
 		created.append(doc.name)
 
 	return {"created": created, "skipped": skipped, "auto_paid_skipped": auto_paid_skipped}

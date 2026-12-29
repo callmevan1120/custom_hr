@@ -422,3 +422,62 @@ class TestPayrollAccess(unittest.TestCase):
 		with patch("frappe.desk.query_report._run", return_value={"result": []}) as mock_run:
 			scoped_query_report_run("Salary Register", filters={"company": self.ph_emp.company}, user="Administrator")
 		self.assertNotIn("user", mock_run.call_args.kwargs)
+
+	def test_scoped_export_query_enforces_ph_and_outlet_isolation(self):
+		from unittest.mock import patch
+
+		from custom_hr.services.payroll_access import scoped_export_query
+
+		def make_fake_res():
+			return {
+				"columns": [{"fieldname": "employee", "label": "Employee", "fieldtype": "Link", "options": "Employee"}],
+				"result": [{"employee": self.ph_emp.name}, {"employee": self.outlet_emp.name}],
+			}
+
+		prev_form_dict = getattr(frappe.local, "form_dict", None)
+		try:
+			# Cross-scope company filter is rejected immediately on export_query (even with background=1)
+			frappe.set_user(self.user_mgr_ph)
+			frappe.local.form_dict = frappe._dict(
+				report_name="Salary Register",
+				file_format_type="CSV",
+				filters=frappe.as_json({"from_date": "2026-09-01", "to_date": "2026-10-31", "company": self.outlet_emp.company}),
+				export_in_background=1,
+			)
+			with self.assertRaises(frappe.PermissionError):
+				scoped_export_query()
+
+			# Immediate CSV export for PH strips Outlet rows even when company filter is omitted
+			frappe.local.form_dict = frappe._dict(
+				report_name="Salary Register",
+				file_format_type="CSV",
+				filters=frappe.as_json({"from_date": "2026-09-01", "to_date": "2026-10-31"}),
+				ignore_visible_idx=1,
+			)
+			with patch("frappe.desk.query_report._run", side_effect=lambda *a, **kw: make_fake_res()):
+				scoped_export_query()
+			csv_text = frappe.local.response.filecontent.decode("utf-8")
+			self.assertIn(self.ph_emp.name, csv_text)
+			self.assertNotIn(self.outlet_emp.name, csv_text)
+
+			# Background export via scoped_export_query runs under Outlet user's scope, excluding PH rows
+			captured = {}
+			frappe.set_user(self.user_hr_outlet)
+			frappe.local.form_dict = frappe._dict(
+				report_name="Salary Register",
+				file_format_type="CSV",
+				filters=frappe.as_json({"from_date": "2026-09-01", "to_date": "2026-10-31"}),
+				export_in_background=1,
+				ignore_visible_idx=1,
+			)
+			with (
+				patch("frappe.desk.query_report._run", side_effect=lambda *a, **kw: make_fake_res()),
+				patch("frappe.desk.utils.send_report_email", side_effect=lambda *a, **kw: captured.update(content=a[3])),
+			):
+				scoped_export_query()
+			bg_csv = captured["content"].decode("utf-8")
+			self.assertIn(self.outlet_emp.name, bg_csv)
+			self.assertNotIn(self.ph_emp.name, bg_csv)
+		finally:
+			if prev_form_dict is not None:
+				frappe.local.form_dict = prev_form_dict

@@ -149,6 +149,7 @@ override_doctype_class = {
 
 override_whitelisted_methods = {
 	"frappe.desk.query_report.run": "custom_hr.services.payroll_access.scoped_query_report_run",
+	"frappe.desk.query_report.export_query": "custom_hr.services.payroll_access.scoped_export_query",
 	"hrms.hr.doctype.leave_application.leave_application.get_leave_approver": "custom_hr.services.leave_approver.get_leave_approver",
 	"hrms.api.get_leave_approval_details": "custom_hr.services.leave_approver.get_leave_approval_details",
 	"hrms.api.get_expense_approval_details": "custom_hr.services.leave_approver.get_expense_approval_details",

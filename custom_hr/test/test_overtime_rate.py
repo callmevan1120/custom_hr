@@ -117,9 +117,10 @@ class TestOvertimeRate(unittest.TestCase):
 			],
 		}
 		fake_add = frappe._dict(name="HR-ADS-NEW")
-		fake_add.insert = lambda ignore_permissions=False: None
+		insert_calls = []
+		fake_add.insert = lambda **kw: insert_calls.append(kw)
 		with (
-			patch.object(svc, "_require_hr"),
+			patch.object(svc, "_require_hr") as req_hr,
 			patch.object(svc, "collect_month", return_value=fake_month),
 			patch.object(svc, "_employee_auto_paid_overtime", side_effect=lambda emp, _to, _ots: emp == "EMP-AUTO"),
 			patch("frappe.db.exists", return_value=False),
@@ -127,6 +128,18 @@ class TestOvertimeRate(unittest.TestCase):
 			patch("frappe.new_doc", return_value=fake_add),
 		):
 			out = svc.generate_overtime_salary("2026-10-01")
+		req_hr.assert_called_once_with("create")
+		self.assertEqual(insert_calls, [{}])  # no ignore_permissions=True
 		self.assertEqual(out["created"], ["HR-ADS-NEW"])
 		self.assertEqual(out["auto_paid_skipped"], ["Budi"])
 		self.assertEqual(fake_add.employee, "EMP-MANUAL")
+
+	def test_overtime_pay_endpoints_require_additional_salary_permission(self):
+		self.assertIn("POST", frappe.allowed_http_methods_for_whitelisted_func.get(svc.generate_overtime_salary, []))
+		self.assertNotIn("GET", frappe.allowed_http_methods_for_whitelisted_func.get(svc.generate_overtime_salary, []))
+
+		with patch("frappe.has_permission", return_value=False):
+			with self.assertRaises(frappe.PermissionError):
+				svc.preview_overtime_pay("2026-10-01")
+			with self.assertRaises(frappe.PermissionError):
+				svc.generate_overtime_salary("2026-10-01")

@@ -211,14 +211,35 @@ def get_period_input(month: str, company: str | None = None, search: str | None 
 	return {"start": start, "end": end, "components": components, "rows": employees}
 
 
+def _lock_employees(employees: list[str]) -> None:
+	"""Serialize concurrent Additional Salary mutations per Employee in deterministic order."""
+	names = sorted({emp for emp in employees if emp})
+	if not names:
+		return
+	placeholders = ", ".join(["%s"] * len(names))
+	frappe.db.sql(
+		f"SELECT name FROM `tabEmployee` WHERE name IN ({placeholders}) ORDER BY name FOR UPDATE",
+		tuple(names),
+	)
+
+
 @frappe.whitelist(methods=["POST"])
 def save_period_input(month: str, changes: str | list) -> dict:
 	"""Each change is {employee, component, amount}. All or nothing: any refusal rolls the request back."""
 	require_page_access(PAGE)
-	changes = json.loads(changes) if isinstance(changes, str) else changes
+	changes = json.loads(changes) if isinstance(changes, str) else (changes or [])
 	start, end = period_bounds(month)
 	allowed = {c.name for c in _components()}
-	employees = sorted({change["employee"] for change in changes})
+	seen_keys = set()
+	for change in changes:
+		key = (change.get("employee"), change.get("component"))
+		if key in seen_keys:
+			frappe.throw(_("Perubahan duplikat untuk {0} ({1}) dalam satu penyimpanan.").format(key[0], key[1]))
+		seen_keys.add(key)
+	employees = sorted({change["employee"] for change in changes if change.get("employee")})
+	if not employees:
+		return {}
+	_lock_employees(employees)
 	cells = _additional_salaries(employees, list(allowed), start, end)
 	paid = _paid_employees(employees, start, end)
 	companies = dict(frappe.get_all("Employee", filters={"name": ["in", employees]}, fields=["name", "company"], as_list=True))

@@ -381,8 +381,24 @@ def _filter_payroll_report_result(res: dict, scope: str) -> dict:
 			if not dropped:
 				filtered.append(row)
 
-	res["result"] = filtered
-	return res
+	return {**res, "result": filtered}
+
+
+def _enforce_payroll_report_filter_scope(report_name: str | None, filters, user: str | None = None) -> tuple[str, str | None]:
+	scope = user_payroll_scope(user)
+	ref_doctype = frappe.get_cached_value("Report", report_name, "ref_doctype") if report_name else None
+	if scope in (SCOPE_PH, SCOPE_OUTLET) and ref_doctype in PAYROLL_FULL_DOCTYPES:
+		parsed_filters = json.loads(filters) if isinstance(filters, str) and filters.strip() else (filters or {})
+		if isinstance(parsed_filters, dict):
+			if parsed_filters.get("company"):
+				require_company_payroll_scope(parsed_filters["company"], user=user)
+			if parsed_filters.get("employee"):
+				require_employee_payroll_scope(parsed_filters["employee"], user=user)
+			if parsed_filters.get("payroll_entry"):
+				pe_company = frappe.db.get_value("Payroll Entry", parsed_filters["payroll_entry"], "company")
+				if pe_company:
+					require_company_payroll_scope(pe_company, user=user)
+	return scope, ref_doctype
 
 
 @frappe.whitelist()
@@ -400,19 +416,8 @@ def scoped_query_report_run(
 	"""Wrap frappe.desk.query_report.run to enforce PH/Outlet scope on all Payroll reports."""
 	from frappe.desk.query_report import _run
 
-	scope = user_payroll_scope()
-	ref_doctype = frappe.get_cached_value("Report", report_name, "ref_doctype") if report_name else None
+	scope, ref_doctype = _enforce_payroll_report_filter_scope(report_name, filters)
 	if scope in (SCOPE_PH, SCOPE_OUTLET) and ref_doctype in PAYROLL_FULL_DOCTYPES:
-		parsed_filters = json.loads(filters) if isinstance(filters, str) and filters.strip() else (filters or {})
-		if isinstance(parsed_filters, dict):
-			if parsed_filters.get("company"):
-				require_company_payroll_scope(parsed_filters["company"])
-			if parsed_filters.get("employee"):
-				require_employee_payroll_scope(parsed_filters["employee"])
-			if parsed_filters.get("payroll_entry"):
-				pe_company = frappe.db.get_value("Payroll Entry", parsed_filters["payroll_entry"], "company")
-				if pe_company:
-					require_company_payroll_scope(pe_company)
 		res = _run(
 			report_name=report_name,
 			filters=filters,
@@ -435,6 +440,152 @@ def scoped_query_report_run(
 		are_default_filters=are_default_filters,
 		js_filters=js_filters,
 	)
+
+
+def _scoped_export_query(form_params, csv_params, populate_response: bool = True):
+	"""Thread-safe scoped copy of frappe.desk.query_report._export_query using scoped_query_report_run."""
+	from frappe.desk.query_report import add_total_row, build_xlsx_data, format_fields, valid_report_name
+	from frappe.desk.utils import get_csv_bytes, provide_binary_file
+	from frappe.utils import sbool
+	from frappe.utils.xlsxutils import handle_html, make_xlsx
+
+	report_name = form_params.report_name
+	file_format_type = form_params.file_format_type
+	custom_columns = frappe.parse_json(form_params.custom_columns or "[]")
+	include_indentation = form_params.include_indentation
+	include_filters = form_params.include_filters
+	visible_idx = form_params.visible_idx or []
+	ignore_visible_idx = sbool(form_params.get("ignore_visible_idx"))
+	include_hidden_columns = form_params.include_hidden_columns
+
+	if isinstance(visible_idx, str):
+		visible_idx = json.loads(visible_idx)
+
+	data = scoped_query_report_run(
+		report_name=report_name,
+		filters=form_params.filters,
+		custom_columns=custom_columns,
+		are_default_filters=False,
+	)
+	data = frappe._dict(data)
+	data.report_name = report_name
+	data.filters = form_params.filters
+	data.applied_filters = form_params.applied_filters
+
+	if not data.columns:
+		frappe.respond_as_web_page(
+			_("No data to export"),
+			_("You can try changing the filters of your report."),
+		)
+		return
+
+	has_total_row = cint(data.get("add_total_row"))
+	if visible_idx and not ignore_visible_idx:
+		row_count = len(data.result)
+		filtered_result = [data.result[idx] for idx in visible_idx if 0 <= idx < row_count]
+		if has_total_row:
+			filtered_result = add_total_row(filtered_result, data.columns)
+		data["result"] = filtered_result
+
+	format_fields(data, file_format_type)
+	xlsx_data, column_widths, styles = build_xlsx_data(
+		data,
+		include_indentation=include_indentation,
+		include_filters=include_filters,
+		include_hidden_columns=include_hidden_columns,
+		build_styles=file_format_type == "Excel",
+	)
+
+	if file_format_type == "CSV":
+		file_extension = "csv"
+		content = get_csv_bytes(
+			[[handle_html(v) if isinstance(v, str) else v for v in r] for r in xlsx_data],
+			csv_params,
+		)
+	elif file_format_type == "Excel":
+		file_extension = "xlsx"
+		content = make_xlsx(
+			xlsx_data,
+			report_name,
+			column_widths=column_widths,
+			styles=styles,
+		).getvalue()
+	else:
+		frappe.throw(
+			title=_("Unsupported file format: {0}").format(file_format_type),
+			msg=_("Only CSV and Excel formats are supported for export"),
+		)
+
+	if include_filters:
+		for value in (data.filters or {}).values():
+			suffix = ""
+			if isinstance(value, list):
+				suffix = "_" + ",".join(value)
+			elif isinstance(value, str) and value not in {"Yes", "No"}:
+				suffix = f"_{value}"
+			if valid_report_name(report_name, suffix):
+				report_name += suffix
+
+	if not populate_response:
+		return report_name, file_extension, content
+
+	provide_binary_file(_(report_name), file_extension, content)
+
+
+def scoped_run_export_query_job(user: str, user_email: str, form_params, csv_params):
+	"""Background export job running under the requesting user's PH/Outlet payroll scope."""
+	from frappe.desk.utils import send_report_email
+
+	prev_user = frappe.session.user
+	try:
+		frappe.set_user(user)
+		out = _scoped_export_query(frappe._dict(form_params), csv_params, populate_response=False)
+		if not out:
+			return
+		report_name, file_extension, content = out
+		send_report_email(
+			user_email, report_name, file_extension, content, attached_to_name=form_params.get("report_name")
+		)
+	finally:
+		frappe.set_user(prev_user)
+
+
+@frappe.whitelist()
+def scoped_export_query():
+	"""Wrap frappe.desk.query_report.export_query to enforce PH/Outlet scope on Payroll report exports."""
+	from frappe.desk.query_report import clean_params, export_query as native_export_query, parse_json
+	from frappe.desk.utils import pop_csv_params
+
+	form_params = frappe._dict(frappe.local.form_dict)
+	csv_params = pop_csv_params(form_params)
+	clean_params(form_params)
+	parse_json(form_params)
+	report_name = form_params.report_name
+	scope, ref_doctype = _enforce_payroll_report_filter_scope(report_name, form_params.filters)
+	if scope not in (SCOPE_PH, SCOPE_OUTLET) or ref_doctype not in PAYROLL_FULL_DOCTYPES:
+		return native_export_query()
+
+	frappe.permissions.can_export(ref_doctype, raise_exception=True)
+	if cint(form_params.export_in_background):
+		user = frappe.session.user
+		user_email = frappe.get_cached_value("User", user, "email")
+		frappe.enqueue(
+			"custom_hr.services.payroll_access.scoped_run_export_query_job",
+			user=user,
+			user_email=user_email,
+			form_params=dict(form_params),
+			csv_params=csv_params,
+			queue="long",
+			now=frappe.flags.in_test,
+		)
+		frappe.msgprint(
+			_(
+				"Your report is being generated in the background. You will receive an email on {0} with a download link once it is ready."
+			).format(user_email)
+		)
+		return
+
+	return _scoped_export_query(form_params, csv_params)
 
 
 # ----------------------------------------------------------------------------

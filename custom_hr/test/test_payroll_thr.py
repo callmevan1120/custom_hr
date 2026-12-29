@@ -174,11 +174,17 @@ class TestPayrollThr(unittest.TestCase):
 			]
 		)
 
+		order = []
 		with (
 			patch.object(payroll_thr, "require_page_access"),
 			patch("frappe.has_permission", return_value=True),
 			patch("frappe.db.exists", return_value="THR"),
-			patch.object(payroll_thr, "_additional_salaries", return_value=existing_cells),
+			patch.object(payroll_thr, "_lock_employees", side_effect=lambda emps: order.append(("lock", emps))),
+			patch.object(
+				payroll_thr,
+				"_additional_salaries",
+				side_effect=lambda *a, **kw: (order.append(("read", a[0])), existing_cells)[1],
+			),
 			patch.object(payroll_thr, "_paid_employees", return_value=set()),
 			patch(
 				"frappe.get_all",
@@ -190,26 +196,38 @@ class TestPayrollThr(unittest.TestCase):
 				],
 			),
 			patch("frappe.get_doc", side_effect=fake_get_doc),
+			patch.object(payroll_thr, "_recalculate_draft_slips", return_value=2) as recalc,
 		):
 			result = save_thr("2026-03", changes)
 
-		self.assertEqual(result, {"create": 1, "replace": 1, "cancel": 1, "keep": 1})
+		self.assertEqual(
+			order,
+			[("lock", ["EMP-1", "EMP-2", "EMP-3", "EMP-4"]), ("read", ["EMP-1", "EMP-2", "EMP-3", "EMP-4"])],
+		)
+		self.assertEqual(result, {"create": 1, "replace": 1, "cancel": 1, "keep": 1, "recalculated": 2})
+		recalc.assert_called_once_with(
+			{"EMP-1", "EMP-2", "EMP-3"}, date(2026, 2, 26), date(2026, 3, 25), {"ADS-2", "ADS-3"}
+		)
 		self.assertEqual(cancelled_names, ["ADS-2", "ADS-3"])
 		self.assertEqual(
 			[(d["employee"], d["amount"], str(d["payroll_date"])) for d in inserted_docs],
 			[("EMP-1", 1000000.0, "2026-03-25"), ("EMP-2", 750000.0, "2026-03-25")],
 		)
 
-		# Negative amount & submitted slip guard
+		# Negative amount, duplicate employee & submitted slip guard
 		with (
 			patch.object(payroll_thr, "require_page_access"),
 			patch("frappe.has_permission", return_value=True),
 			patch("frappe.db.exists", return_value="THR"),
+			patch.object(payroll_thr, "_lock_employees") as lock_fn,
 			patch.object(payroll_thr, "_additional_salaries", return_value={}),
 			patch.object(payroll_thr, "_paid_employees", return_value={"EMP-PAID"}),
 			patch("frappe.get_all", return_value=[("EMP-1", "PT A"), ("EMP-PAID", "PT A")]),
 			patch("frappe.throw", side_effect=frappe.ValidationError),
 		):
+			with self.assertRaises(frappe.ValidationError):
+				save_thr("2026-03", [{"employee": "EMP-1", "amount": 100000}, {"employee": "EMP-1", "amount": 200000}])
+			lock_fn.assert_not_called()
 			with self.assertRaises(frappe.ValidationError):
 				save_thr("2026-03", [{"employee": "EMP-1", "amount": -10}])
 			with self.assertRaises(frappe.ValidationError):
@@ -267,3 +285,18 @@ class TestPayrollThr(unittest.TestCase):
 		self.assertEqual(ws["O4"].value, 5130000)
 		self.assertEqual(ws["P4"].value, 2565000)
 		self.assertEqual(ws["Q4"].value, 2565000)
+
+	def test_period_employees_filters_only_latest_ssa_so_transferred_employees_do_not_duplicate(self):
+		captured = {}
+
+		def fake_sql(query, params, as_dict=True):
+			captured["query"] = query
+			captured["params"] = params
+			return []
+
+		with patch("frappe.db.sql", side_effect=fake_sql):
+			payroll_thr._period_employees(date(2026, 2, 26), date(2026, 3, 25), company="PT Old")
+
+		self.assertIn("NOT EXISTS", captured["query"])
+		self.assertIn("newer.employee = ssa.employee", captured["query"])
+		self.assertEqual(captured["params"]["company"], "PT Old")

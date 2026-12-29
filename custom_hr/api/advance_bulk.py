@@ -184,6 +184,24 @@ def get_deduct_targets() -> dict:
 	}
 
 
+def _lock_employee_advance(adv_name: str) -> None:
+	"""Serialize concurrent bulk deductions on the same Employee Advance row."""
+	frappe.db.sql("SELECT name FROM `tabEmployee Advance` WHERE name = %s FOR UPDATE", (adv_name,))
+
+
+def _submitted_slip_for_date(employee: str, payroll_date: date) -> str | None:
+	"""Return submitted Salary Slip covering payroll_date, if any (blocks scheduling into closed cutoffs)."""
+	rows = frappe.db.sql(
+		"""
+		SELECT name FROM `tabSalary Slip`
+		WHERE docstatus = 1 AND employee = %s AND start_date <= %s AND end_date >= %s
+		LIMIT 1
+		""",
+		(employee, payroll_date, payroll_date),
+	)
+	return rows[0][0] if rows else None
+
+
 @frappe.whitelist(methods=["POST"])
 def bulk_deduct_from_salary(advances: str | list, salary_component: str, payroll_date: str) -> dict:
 	"""Create & submit native Additional Salary return entries for each selected Employee Advance."""
@@ -198,17 +216,24 @@ def bulk_deduct_from_salary(advances: str | list, salary_component: str, payroll
 		frappe.throw(_("Komponen gaji {0} harus aktif dan bertipe Deduction.").format(salary_component or "''"))
 	target_date = getdate(payroll_date)
 
-	scheduled = _scheduled_returns(names)
 	created, errors, affected_employees = [], [], set()
 	for idx, adv_name in enumerate(names):
 		sp = f"ea_bulk_{idx}"
 		frappe.db.savepoint(sp)
 		try:
+			_lock_employee_advance(adv_name)
 			adv = frappe.get_doc("Employee Advance", adv_name)
 			require_employee_payroll_scope(adv.employee, company=adv.company)
 			if adv.docstatus != 1 or not adv.repay_unclaimed_amount_from_salary:
 				frappe.throw(_("{0} belum berstatus Paid dengan Repay Unclaimed Amount from Salary.").format(adv_name))
-			remaining = _remaining_balance(adv, flt(scheduled.get(adv_name)))
+			if closed_slip := _submitted_slip_for_date(adv.employee, target_date):
+				frappe.throw(
+					_("Slip gaji {0} untuk tanggal {1} sudah disubmit ({2}). Pilih tanggal payroll periode berikutnya.").format(
+						adv.employee_name or adv.employee, target_date, closed_slip
+					)
+				)
+			fresh_scheduled = flt(_scheduled_returns([adv_name]).get(adv_name))
+			remaining = _remaining_balance(adv, fresh_scheduled)
 			if remaining <= 0:
 				frappe.throw(_("{0} sudah tidak memiliki sisa yang belum dijadwalkan.").format(adv_name))
 
@@ -218,7 +243,6 @@ def bulk_deduct_from_salary(advances: str | list, salary_component: str, payroll
 			add_sal.amount = remaining
 			add_sal.insert()
 			add_sal.submit()
-			scheduled[adv_name] = flt(scheduled.get(adv_name, 0) + remaining, 2)
 			affected_employees.add(adv.employee)
 			created.append(
 				{

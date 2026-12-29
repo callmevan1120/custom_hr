@@ -95,6 +95,8 @@ class TestAdvanceBulk(unittest.TestCase):
 			patch("frappe.db.get_value", return_value=frappe._dict(name="Kasbon", type="Deduction", disabled=0)),
 			patch.object(svc, "_scheduled_returns", return_value={"HR-EAD-PART": 50000}),
 			patch("frappe.db.savepoint"),
+			patch.object(svc, "_lock_employee_advance"),
+			patch.object(svc, "_submitted_slip_for_date", return_value=None),
 			patch("frappe.get_doc", return_value=adv),
 			patch.object(svc, "create_return_through_additional_salary", return_value=fake_add),
 			patch.object(svc, "_recalculate_draft_slips", return_value=0),
@@ -138,6 +140,8 @@ class TestAdvanceBulk(unittest.TestCase):
 			patch("frappe.db.get_value", return_value=frappe._dict(name="Kasbon", type="Deduction", disabled=0)),
 			patch.object(svc, "_scheduled_returns", return_value={"HR-EAD-1": 100000}),
 			patch("frappe.db.savepoint"),
+			patch.object(svc, "_lock_employee_advance"),
+			patch.object(svc, "_submitted_slip_for_date", return_value=None),
 			patch("frappe.get_doc", return_value=adv),
 			patch.object(svc, "create_return_through_additional_salary", return_value=fake_add) as creator,
 			patch.object(svc, "_recalculate_draft_slips", return_value=1) as recalc,
@@ -205,6 +209,7 @@ class TestAdvanceBulk(unittest.TestCase):
 			patch.object(svc, "_scheduled_returns", return_value={}),
 			patch("frappe.db.savepoint"),
 			patch("frappe.db.rollback"),
+			patch.object(svc, "_lock_employee_advance"),
 			patch("frappe.get_doc", return_value=adv_ph),
 			patch.object(svc, "require_employee_payroll_scope", side_effect=frappe.PermissionError("di luar cakupan")),
 			patch.object(svc, "_recalculate_draft_slips", return_value=0),
@@ -213,3 +218,34 @@ class TestAdvanceBulk(unittest.TestCase):
 		self.assertEqual(out["created"], [])
 		self.assertEqual(len(out["errors"]), 1)
 		self.assertIn("cakupan", out["errors"][0]["error"])
+
+	def test_bulk_deduct_blocks_closed_payroll_cutoff_and_locks_advance_row(self):
+		adv = frappe._dict(
+			doctype="Employee Advance",
+			name="HR-EAD-CLOSED",
+			employee="E1",
+			employee_name="Budi",
+			company="PT A",
+			docstatus=1,
+			repay_unclaimed_amount_from_salary=1,
+			paid_amount=300000,
+			claimed_amount=0,
+			return_amount=0,
+		)
+		with (
+			patch("frappe.has_permission", return_value=True),
+			patch("frappe.db.get_value", return_value=frappe._dict(name="Kasbon", type="Deduction", disabled=0)),
+			patch("frappe.db.savepoint"),
+			patch("frappe.db.rollback"),
+			patch.object(svc, "_lock_employee_advance") as lock_fn,
+			patch.object(svc, "_submitted_slip_for_date", return_value="Sal Slip/E1/00001"),
+			patch("frappe.get_doc", return_value=adv),
+			patch.object(svc, "create_return_through_additional_salary") as creator,
+			patch.object(svc, "_recalculate_draft_slips", return_value=0),
+		):
+			out = svc.bulk_deduct_from_salary(["HR-EAD-CLOSED"], "Kasbon", "2026-10-25")
+		lock_fn.assert_called_once_with("HR-EAD-CLOSED")
+		creator.assert_not_called()
+		self.assertEqual(out["created"], [])
+		self.assertEqual(len(out["errors"]), 1)
+		self.assertIn("sudah disubmit", out["errors"][0]["error"])

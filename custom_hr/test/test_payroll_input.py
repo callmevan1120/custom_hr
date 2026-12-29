@@ -3,11 +3,19 @@
 from decimal import Decimal
 import unittest
 from datetime import date
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import frappe
 
-from custom_hr.api.payroll_input import _attendance, _recalculate_draft_slips, period_bounds, plan_cell
+from custom_hr.api import payroll_input
+from custom_hr.api.payroll_input import (
+	_attendance,
+	_lock_employees,
+	_recalculate_draft_slips,
+	period_bounds,
+	plan_cell,
+	save_period_input,
+)
 
 
 class TestPayrollInput(unittest.TestCase):
@@ -58,3 +66,63 @@ class TestPayrollInput(unittest.TestCase):
 		self.assertEqual((count, saved), (1, ["saved"]))
 		self.assertEqual([r.additional_salary for r in slip.earnings], ["ADS-KEEP"])
 		self.assertEqual(slip.deductions, [])
+
+	def test_save_period_input_locks_employees_before_reading_and_rejects_duplicate_keys(self):
+		# _lock_employees locks sorted deduplicated employee rows via FOR UPDATE
+		with patch("frappe.db.sql") as sql:
+			_lock_employees(["EMP-2", "EMP-1", "EMP-2"])
+		query, params = sql.call_args.args
+		self.assertIn("ORDER BY name FOR UPDATE", query)
+		self.assertEqual(params, ("EMP-1", "EMP-2"))
+
+		# Duplicate (employee, component) in one request is rejected before any DB write
+		with (
+			patch.object(payroll_input, "require_page_access"),
+			patch.object(payroll_input, "_components", return_value=[frappe._dict(name="Bonus")]),
+			patch.object(payroll_input, "_lock_employees") as lock_fn,
+			patch("frappe.throw", side_effect=frappe.ValidationError),
+		):
+			with self.assertRaises(frappe.ValidationError):
+				save_period_input(
+					"2026-10",
+					[
+						{"employee": "EMP-1", "component": "Bonus", "amount": 50000},
+						{"employee": "EMP-1", "component": "Bonus", "amount": 75000},
+					],
+				)
+		lock_fn.assert_not_called()
+
+		# Normal save acquires employee locks strictly before reading existing Additional Salary rows
+		order = []
+		created_docs = []
+
+		def fake_doc(payload):
+			doc = MagicMock()
+			doc.submit.side_effect = lambda: created_docs.append(payload)
+			return doc
+
+		with (
+			patch.object(payroll_input, "require_page_access"),
+			patch.object(payroll_input, "require_employee_payroll_scope"),
+			patch.object(payroll_input, "_components", return_value=[frappe._dict(name="Bonus")]),
+			patch.object(payroll_input, "_lock_employees", side_effect=lambda emps: order.append(("lock", emps))),
+			patch.object(
+				payroll_input,
+				"_additional_salaries",
+				side_effect=lambda *a, **kw: (order.append(("read", a[0])), {})[1],
+			),
+			patch.object(payroll_input, "_paid_employees", return_value=set()),
+			patch("frappe.get_all", return_value=[("EMP-1", "PT A"), ("EMP-2", "PT A")]),
+			patch("frappe.get_doc", side_effect=fake_doc),
+			patch.object(payroll_input, "_recalculate_draft_slips", return_value=0),
+		):
+			res = save_period_input(
+				"2026-10",
+				[
+					{"employee": "EMP-2", "component": "Bonus", "amount": 10000},
+					{"employee": "EMP-1", "component": "Bonus", "amount": 20000},
+				],
+			)
+		self.assertEqual(order, [("lock", ["EMP-1", "EMP-2"]), ("read", ["EMP-1", "EMP-2"])])
+		self.assertEqual(res["create"], 2)
+		self.assertEqual(len(created_docs), 2)

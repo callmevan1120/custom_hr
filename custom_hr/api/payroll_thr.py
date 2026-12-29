@@ -14,8 +14,11 @@ from openpyxl.styles import Alignment, Font, PatternFill
 
 from custom_hr.api import require_page_access
 from custom_hr.api.payroll_input import (
+	LATEST_SSA_SQL,
 	_additional_salaries,
+	_lock_employees,
 	_paid_employees,
+	_recalculate_draft_slips,
 	period_bounds,
 	plan_cell,
 )
@@ -148,6 +151,7 @@ def _period_employees(start, end, company=None, search=None) -> list[dict]:
 	conditions = [
 		"ssa.docstatus = 1",
 		"ssa.from_date <= %(end)s",
+		LATEST_SSA_SQL,
 		"(emp.status = 'Active' OR emp.relieving_date >= %(start)s)",
 	]
 	params = {"start": start, "end": end}
@@ -284,14 +288,23 @@ def save_thr(month: str, changes: str | list) -> dict:
 
 	changes = json.loads(changes) if isinstance(changes, str) else (changes or [])
 	start, end = period_bounds(month)
-	employees = sorted({change["employee"] for change in changes if change.get("employee")})
+	seen_employees = set()
+	for change in changes:
+		employee = change.get("employee")
+		if employee:
+			if employee in seen_employees:
+				frappe.throw(_("Perubahan duplikat THR untuk {0} dalam satu penyimpanan.").format(employee))
+			seen_employees.add(employee)
+	employees = sorted(seen_employees)
 	if not employees:
 		return {"create": 0, "replace": 0, "cancel": 0, "keep": 0}
 
+	_lock_employees(employees)
 	cells = _additional_salaries(employees, [THR_COMPONENT], start, end)
 	paid = _paid_employees(employees, start, end)
 	companies = dict(frappe.get_all("Employee", filters={"name": ["in", employees]}, fields=["name", "company"], as_list=True))
 	result = defaultdict(int)
+	touched_employees, cancelled = set(), set()
 
 	for change in changes:
 		employee = change.get("employee")
@@ -307,6 +320,7 @@ def save_thr(month: str, changes: str | list) -> dict:
 			frappe.throw(_("{0} punya lebih dari satu Additional Salary THR di periode ini. Rapikan dari daftar Additional Salary.").format(employee))
 		if action in ("cancel", "replace"):
 			frappe.get_doc("Additional Salary", existing[0].name).cancel()
+			cancelled.add(existing[0].name)
 		if action in ("create", "replace"):
 			frappe.get_doc(
 				{
@@ -319,7 +333,11 @@ def save_thr(month: str, changes: str | list) -> dict:
 					"overwrite_salary_structure_amount": 0,
 				}
 			).submit()
+		if action != "keep":
+			touched_employees.add(employee)
 		result[action] += 1
+	if touched_employees:
+		result["recalculated"] = _recalculate_draft_slips(touched_employees, start, end, cancelled)
 	return dict(result)
 
 
