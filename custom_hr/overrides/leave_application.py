@@ -147,14 +147,9 @@ class CustomLeaveApplication(LeaveApplication):
 			super().update_attendance()
 
 	def cancel_attendance(self):
-		if self.get("izin_per_jam"):
+		if self.get("izin_per_jam") or self.docstatus != 2:
 			return
 		half_day_date = self._effective_half_day_date()
-		if not half_day_date:
-			super().cancel_attendance()
-			return
-		if self.docstatus != 2:
-			return
 
 		attendances = frappe.get_all(
 			"Attendance",
@@ -164,7 +159,7 @@ class CustomLeaveApplication(LeaveApplication):
 				"docstatus": ["<", 2],
 				"status": ["in", ["On Leave", "Half Day"]],
 			},
-			fields=["name", "attendance_date", "status", "in_time", "out_time", "leave_application"],
+			fields=["name", "attendance_date", "status", "half_day_status", "in_time", "out_time", "leave_application"],
 			ignore_permissions=True,
 		)
 		for row in attendances:
@@ -175,13 +170,14 @@ class CustomLeaveApplication(LeaveApplication):
 				or row.out_time
 				or frappe.db.exists("Employee Checkin", {"attendance": row.name})
 			)
-			if row.status == "Half Day" and getdate(row.attendance_date) == half_day_date and has_checkin_work:
-				# Restore check-in-backed Attendance to Present instead of wiping out the work day.
+			if half_day_date and row.status == "Half Day" and getdate(row.attendance_date) == half_day_date and has_checkin_work:
+				# Restore check-in-backed Attendance without losing an Absent half-day classification.
+				restored_status = "Absent" if row.get("half_day_status") == "Absent" else "Present"
 				frappe.db.set_value(
 					"Attendance",
 					row.name,
 					{
-						"status": "Present",
+						"status": restored_status,
 						"leave_type": None,
 						"leave_application": None,
 						"half_day_status": None,
@@ -189,4 +185,10 @@ class CustomLeaveApplication(LeaveApplication):
 					},
 				)
 			else:
-				frappe.db.set_value("Attendance", row.name, "docstatus", 2)
+				frappe.db.set_value(
+					"Attendance",
+					row.name,
+					{"docstatus": 2, "source_checkin": None, "source_checkout": None},
+				)
+				# Unlink check-ins so real Outlet/auto-attendance sessions on this date can be recovered.
+				frappe.db.sql("UPDATE `tabEmployee Checkin` SET attendance = NULL WHERE attendance = %s", (row.name,))

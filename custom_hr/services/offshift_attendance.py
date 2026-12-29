@@ -61,6 +61,11 @@ def _link_logs(logs: list[dict], attendance_name: str) -> None:
 		frappe.db.set_value("Employee Checkin", row.name, "attendance", attendance_name, update_modified=False)
 
 
+def _skip_logs(logs: list[dict]) -> None:
+	for row in logs:
+		frappe.db.set_value("Employee Checkin", row.name, "skip_auto_attendance", 1, update_modified=False)
+
+
 def _process_day_locked(employee: str, work_date) -> dict:
 	day = getdate(work_date)
 	emp = frappe.db.get_value(
@@ -123,6 +128,19 @@ def _process_day_locked(employee: str, work_date) -> dict:
 			_link_logs(logs, row.name)
 			return {"status": "updated", "attendance": row.name, "working_hours": working_hours}
 		return {"status": "skipped", "reason": "attendance_exists", "attendance": row.name}
+
+	# Never resurrect an Attendance manually cancelled by HR; a cancelled Leave Attendance does not block real work.
+	cancelled_non_leave = frappe.db.sql(
+		"""
+		SELECT name FROM `tabAttendance`
+		WHERE employee = %s AND attendance_date = %s AND docstatus = 2 AND COALESCE(leave_application, '') = ''
+		LIMIT 1
+		""",
+		(employee, day),
+	)
+	if cancelled_non_leave:
+		_skip_logs(logs)
+		return {"status": "skipped", "reason": "cancelled_attendance", "attendance": cancelled_non_leave[0][0]}
 
 	att = frappe.get_doc(
 		{

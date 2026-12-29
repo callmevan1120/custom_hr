@@ -193,7 +193,7 @@ class TestLeaveValidation(unittest.TestCase):
 		):
 			multi.validate_attendance()
 
-	def test_half_day_cancel_reverts_checkin_backed_attendance_to_present(self):
+	def test_half_day_cancel_reverts_checkin_backed_attendance_and_unlinks_cancelled_checkins(self):
 		doc = self._make_doc(
 			name="HR-LAP-HD",
 			employee="EMP-1",
@@ -204,17 +204,22 @@ class TestLeaveValidation(unittest.TestCase):
 			docstatus=2,
 		)
 		rows = [
-			frappe._dict(name="ATT-FULL", attendance_date="2026-12-22", status="On Leave", in_time=None, out_time=None, leave_application="HR-LAP-HD"),
-			frappe._dict(name="ATT-HALF", attendance_date="2026-12-23", status="Half Day", in_time="2026-12-23 08:00:00", out_time="2026-12-23 12:00:00", leave_application="HR-LAP-HD"),
+			frappe._dict(name="ATT-FULL", attendance_date="2026-12-22", status="On Leave", half_day_status=None, in_time=None, out_time=None, leave_application="HR-LAP-HD"),
+			frappe._dict(name="ATT-HALF", attendance_date="2026-12-23", status="Half Day", half_day_status="Present", in_time="2026-12-23 08:00:00", out_time="2026-12-23 12:00:00", leave_application="HR-LAP-HD"),
 		]
 		with (
 			patch("frappe.get_all", return_value=rows),
 			patch("frappe.db.exists", return_value=None),
 			patch("frappe.db.set_value") as set_value,
+			patch("frappe.db.sql") as mock_sql,
 		):
 			doc.cancel_attendance()
 
-		set_value.assert_any_call("Attendance", "ATT-FULL", "docstatus", 2)
+		set_value.assert_any_call("Attendance", "ATT-FULL", {"docstatus": 2, "source_checkin": None, "source_checkout": None})
+		mock_sql.assert_called_once_with(
+			"UPDATE `tabEmployee Checkin` SET attendance = NULL WHERE attendance = %s",
+			("ATT-FULL",),
+		)
 		set_value.assert_any_call(
 			"Attendance",
 			"ATT-HALF",
@@ -225,6 +230,65 @@ class TestLeaveValidation(unittest.TestCase):
 				"half_day_status": None,
 				"modify_half_day_status": 0,
 			},
+		)
+
+		# Half Day with half_day_status="Absent" restores to "Absent", not "Present"
+		absent_doc = self._make_doc(
+			name="HR-LAP-ABS",
+			employee="EMP-1",
+			from_date="2026-12-24",
+			to_date="2026-12-24",
+			half_day=1,
+			half_day_date="2026-12-24",
+			docstatus=2,
+		)
+		absent_rows = [
+			frappe._dict(name="ATT-HD-ABS", attendance_date="2026-12-24", status="Half Day", half_day_status="Absent", in_time="2026-12-24 08:00:00", out_time="2026-12-24 09:00:00", leave_application="HR-LAP-ABS"),
+		]
+		with (
+			patch("frappe.get_all", return_value=absent_rows),
+			patch("frappe.db.exists", return_value=None),
+			patch("frappe.db.set_value") as set_value2,
+		):
+			absent_doc.cancel_attendance()
+		set_value2.assert_called_once_with(
+			"Attendance",
+			"ATT-HD-ABS",
+			{
+				"status": "Absent",
+				"leave_type": None,
+				"leave_application": None,
+				"half_day_status": None,
+				"modify_half_day_status": 0,
+			},
+		)
+
+		# Full-day leave cancel also unlinks Employee Checkin.attendance so Outlet sessions can recover
+		full_doc = self._make_doc(
+			name="HR-LAP-FULL",
+			employee="EMP-1",
+			from_date="2026-12-25",
+			to_date="2026-12-25",
+			half_day=0,
+			half_day_date=None,
+			docstatus=2,
+		)
+		full_rows = [
+			frappe._dict(name="ATT-LEAVE-ONLY", attendance_date="2026-12-25", status="On Leave", half_day_status=None, in_time=None, out_time=None, leave_application="HR-LAP-FULL"),
+		]
+		with (
+			patch("frappe.get_all", return_value=full_rows),
+			patch("frappe.db.exists", return_value=None),
+			patch("frappe.db.set_value") as set_value3,
+			patch("frappe.db.sql") as mock_sql3,
+		):
+			full_doc.cancel_attendance()
+		set_value3.assert_called_once_with(
+			"Attendance", "ATT-LEAVE-ONLY", {"docstatus": 2, "source_checkin": None, "source_checkout": None}
+		)
+		mock_sql3.assert_called_once_with(
+			"UPDATE `tabEmployee Checkin` SET attendance = NULL WHERE attendance = %s",
+			("ATT-LEAVE-ONLY",),
 		)
 
 	def test_live_half_day_leave_approval_updates_present_attendance_and_cancel_restores_it(self):

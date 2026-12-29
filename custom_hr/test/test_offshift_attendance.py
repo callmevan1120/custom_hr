@@ -43,6 +43,7 @@ class TestOffshiftAttendance(unittest.TestCase):
 			patch.object(frappe.db, "get_value", return_value=emp),
 			patch.object(svc, "_offshift_day_logs", return_value=logs),
 			patch.object(frappe, "get_all", return_value=[]),
+			patch.object(frappe.db, "sql", return_value=[]),
 			patch.object(frappe, "get_doc", side_effect=fake_get_doc),
 			patch.object(frappe.db, "set_value") as mock_set_value,
 		):
@@ -158,6 +159,27 @@ class TestOffshiftAttendance(unittest.TestCase):
 			CustomEmployeeCheckin.queue_realtime_attendance(in_doc)
 
 		mock_enqueue.assert_not_called()
+
+	def test_cancelled_non_leave_attendance_is_not_resurrected_and_skips_logs(self):
+		emp = frappe._dict(name="EMP-01", company="ROPI", department="IT - ROPI", outlet=None, status="Active")
+		logs = [
+			frappe._dict(name="CKIN-1", employee="EMP-01", log_type="IN", time=datetime.datetime(2026, 12, 12, 9, 0)),
+			frappe._dict(name="CKIN-2", employee="EMP-01", log_type="OUT", time=datetime.datetime(2026, 12, 12, 13, 0)),
+		]
+		with (
+			patch.object(frappe.db, "get_value", return_value=emp),
+			patch.object(svc, "_offshift_day_logs", return_value=logs),
+			patch.object(frappe, "get_all", return_value=[]),
+			patch.object(frappe.db, "sql", return_value=[("HR-ATT-CANCELLED",)]),
+			patch.object(frappe, "get_doc") as mock_get_doc,
+			patch.object(frappe.db, "set_value") as mock_set_value,
+		):
+			res = svc.process_offshift_attendance("EMP-01", "2026-12-12")
+
+		self.assertEqual(res, {"status": "skipped", "reason": "cancelled_attendance", "attendance": "HR-ATT-CANCELLED"})
+		mock_get_doc.assert_not_called()
+		mock_set_value.assert_any_call("Employee Checkin", "CKIN-1", "skip_auto_attendance", 1, update_modified=False)
+		mock_set_value.assert_any_call("Employee Checkin", "CKIN-2", "skip_auto_attendance", 1, update_modified=False)
 
 	def test_backfill_api_checks_hr_role_and_date_range(self):
 		with patch.dict(frappe.session, {"user": "staff@example.com"}), patch.object(
