@@ -465,6 +465,7 @@ class TestBpjsProofLiveOcrAndEndToEndDB(unittest.TestCase):
 					{"type": "Section Break", "label": "Outlet", "link_type": "DocType", "child": 0},
 					{"type": "Link", "label": "Outlet", "link_type": "DocType", "link_to": "Outlet", "child": 1},
 					{"type": "Link", "label": "Perjalanan Dinas", "link_type": "DocType", "link_to": "Perjalanan Dinas", "child": 1},
+					{"type": "Link", "label": "Perjalanan Dinas", "link_type": "DocType", "link_to": "Travel Request", "child": 0},
 					{"type": "Link", "label": "Custom Admin Link", "link_type": "Report", "link_to": "Custom Rpt", "child": 0},
 				],
 			}
@@ -478,7 +479,6 @@ class TestBpjsProofLiveOcrAndEndToEndDB(unittest.TestCase):
 				"Home",
 				"Working Calendar",
 				"Attendance",
-				"Perjalanan Dinas",
 				"Galeri Absensi",
 				"Galeri Driver",
 				"Outlet",
@@ -486,8 +486,7 @@ class TestBpjsProofLiveOcrAndEndToEndDB(unittest.TestCase):
 				"Overtime List",
 			],
 		)
-		self.assertTrue(any(r.label == "Perjalanan Dinas" and r.link_to == "Travel Request" for r in top_links))
-		self.assertFalse(any(r.link_to == "Perjalanan Dinas" for r in sb.items))
+		self.assertFalse(any(r.link_to in ("Perjalanan Dinas", "Travel Request") for r in sb.items))
 		self.assertTrue(any(r.link_to == "Rekap Perjalanan Dinas" and r.child == 1 for r in sb.items))
 		self.assertTrue(all(r.icon for r in top_links))
 		self.assertTrue(all(int(r.open_in_new_tab or 0) == 0 for r in sb.items if r.label != "Custom Admin Link"))
