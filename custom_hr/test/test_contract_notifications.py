@@ -13,6 +13,17 @@ class TestContractNotifications(unittest.TestCase):
 		config = patch.object(frappe, "conf", frappe._dict())
 		config.start()
 		self.addCleanup(config.stop)
+		had_site = hasattr(frappe.local, "site")
+		prev_site = getattr(frappe.local, "site", None)
+		frappe.local.site = None
+
+		def _restore_site():
+			if had_site:
+				frappe.local.site = prev_site
+			elif hasattr(frappe.local, "site"):
+				delattr(frappe.local, "site")
+
+		self.addCleanup(_restore_site)
 		# Render actual templates without requiring a site/database in unit tests.
 		environment = Environment(loader=FileSystemLoader(Path(notifications.__file__).parent))
 		renderer = patch.object(frappe, "render_template",
