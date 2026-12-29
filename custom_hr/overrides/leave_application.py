@@ -68,7 +68,17 @@ class CustomLeaveApplication(LeaveApplication):
 			# Per-Leave-Type backdate permission overrides HR Settings' global backdate block.
 			if self.from_date and self.to_date and (getdate(self.to_date) < getdate(self.from_date)):
 				frappe.throw(_("To date cannot be before from date"))
-			self.validate_half_day_date()
+			if callable(getattr(self, "validate_half_day_date", None)):
+				self.validate_half_day_date()
+			elif (
+				self.half_day
+				and self.half_day_date
+				and (
+					getdate(self.half_day_date) < getdate(self.from_date)
+					or getdate(self.half_day_date) > getdate(self.to_date)
+				)
+			):
+				frappe.throw(_("Half Day Date should be between From Date and To Date"))
 			if not is_lwp(self.leave_type):
 				self.validate_dates_across_allocation()
 				self.validate_back_dated_application()

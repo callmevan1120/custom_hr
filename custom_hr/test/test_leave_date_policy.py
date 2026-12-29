@@ -144,6 +144,25 @@ class TestLeaveDatePolicyUnit(unittest.TestCase):
 			with self.assertRaises(frappe.ValidationError):
 				policy_svc.validate_leave_application_dates(self._make_leave(from_date="2026-12-27", force=True), today=ref)
 
+	def test_validate_dates_works_when_hrms_lacks_validate_half_day_date(self):
+		doc = self._make_leave(leave_type="Sakit", from_date="2026-12-20")
+		doc.half_day = 0
+		doc.half_day_date = None
+		doc.validate_dates_across_allocation = lambda: None
+		doc.validate_back_dated_application = lambda: None
+		with (
+			patch("custom_hr.overrides.leave_application.get_leave_type_date_policy", return_value=frappe._dict(perbolehkan_backdate=1, min_hari_sebelum=0)),
+			patch("custom_hr.overrides.leave_application.is_lwp", return_value=True),
+			patch("custom_hr.overrides.leave_application.validate_leave_application_dates"),
+		):
+			# On hrms v16.61.0 (no validate_half_day_date), valid date passes
+			doc.validate_dates()
+			# Out-of-range half_day_date is still rejected identically to hrms v16.61.0
+			doc.half_day = 1
+			doc.half_day_date = "2026-12-25"
+			with self.assertRaisesRegex(frappe.ValidationError, "Half Day Date"):
+				doc.validate_dates()
+
 
 class TestLeaveDatePolicyDB(unittest.TestCase):
 	def setUp(self):
