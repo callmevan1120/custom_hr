@@ -175,7 +175,18 @@ def _timestamp_text(value) -> str | None:
 	return str(value).split(".", 1)[0]
 
 
-def _request(doc, kind, actions, workflow, overtime_row=None, attachments=None):
+def _employee_outlets(employees: list[str]) -> dict[str, str | None]:
+	names = sorted({emp for emp in employees if emp})
+	if not names:
+		return {}
+	rows = frappe.db.sql(
+		"SELECT name, outlet FROM `tabEmployee` WHERE name IN %s",
+		(tuple(names),),
+	)
+	return dict(rows)
+
+
+def _request(doc, kind, actions, workflow, overtime_row=None, attachments=None, *, outlet_map=None):
 	if kind == "leave":
 		employees = [{"employee": doc.employee, "employee_name": doc.employee_name or doc.employee}]
 		start, end = getdate(doc.from_date), getdate(doc.to_date)
@@ -210,11 +221,17 @@ def _request(doc, kind, actions, workflow, overtime_row=None, attachments=None):
 		"from_date": str(start), "to_date": str(end), "employees": employees,
 		"status": overtime_stage_label(doc, employee_state(doc, overtime_row)) if overtime_row else (stage_label(doc.get(workflow.workflow_state_field), doc) if workflow else doc.status),
 		"details": details, "description": description, "company": doc.company,
-		"outlet": frappe.db.get_value("Employee", doc.employee, "outlet") if kind == "leave" else doc.get("outlet"),
+		"outlet": (
+			outlet_map.get(doc.employee)
+			if outlet_map is not None
+			else frappe.db.get_value("Employee", doc.employee, "outlet")
+		)
+		if kind == "leave"
+		else doc.get("outlet"),
 		"creation": _timestamp_text(doc.get("creation")),
 		"modified": str(doc.modified), "actions": actions,
 		"attachments": list(attachments or []),
-		**(_leave_balance(doc) if kind == "leave" else overtime),
+		**((_leave_balance(doc) if cint(doc.get("docstatus")) == 0 else {}) if kind == "leave" else overtime),
 	}
 
 
@@ -273,6 +290,7 @@ def get_leave_calendar(start_date, end_date, employee=None, company=None, kind=N
 				continue
 			readable_docs.append(doc)
 		attachments_map = _attachments_by_doc(doctype, [doc.name for doc in readable_docs])
+		outlet_map = _employee_outlets([doc.employee for doc in readable_docs]) if category == "leave" else None
 		for doc in readable_docs:
 			members = doc.employees if category == "overtime" else [None]
 			for member in members:
@@ -281,7 +299,10 @@ def get_leave_calendar(start_date, end_date, employee=None, company=None, kind=N
 				if member and staff is not None and member.employee not in staff:
 					continue
 				view = employee_view(doc, member) if member else doc
-				item = _request(doc, category, _actions(view, workflow), workflow, member, attachments=attachments_map.get(doc.name))
+				item = _request(
+					doc, category, _actions(view, workflow), workflow, member,
+					attachments=attachments_map.get(doc.name), outlet_map=outlet_map,
+				)
 				if getdate(item["from_date"]) <= end and getdate(item["to_date"]) >= start:
 					items.append(item)
 	return {"items": items, "counts": _tally(items, start, end), "start_date": str(start), "end_date": str(end)}

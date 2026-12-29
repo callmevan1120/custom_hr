@@ -15,6 +15,7 @@ from hrms.utils.holiday_list import get_holiday_dates_between_range
 from custom_hr.services.outlet_shift import active_shift_names
 
 SOURCE = "Department"
+DEFAULT_DAILY_LOOKBACK_DAYS = 30
 
 
 def absent_dates(rows, start: date, end: date, holidays, covered) -> list[date]:
@@ -137,9 +138,14 @@ def _mark_absent(employee, day, rows):
 	doc.add_comment("Comment", _("Ditandai Absent karena tidak ada check-in di hari terjadwal Department."))
 
 
-def mark_department_absences(until: date | None = None) -> int:
-	"""Daily job: Absent for every scheduled, uncovered day up to yesterday, from each Department's effective date."""
+def mark_department_absences(until: date | None = None, lookback_days: int | None = DEFAULT_DAILY_LOOKBACK_DAYS) -> int:
+	"""Daily job: Absent for every scheduled, uncovered day up to yesterday.
+
+	Caps the nightly scan window to `lookback_days` (default 30) so daily runtime stays bounded
+	as history grows; pass `lookback_days=None` for a full historical backfill.
+	"""
 	until = getdate(until or add_days(today(), -1))  # today is still open
+	floor_date = getdate(add_days(until, -(lookback_days - 1))) if lookback_days and lookback_days > 0 else None
 	marked = 0
 	for department in frappe.get_all(
 		"Department", filters={"auto_shift_effective_from": ["is", "set"]},
@@ -159,6 +165,8 @@ def mark_department_absences(until: date | None = None) -> int:
 			fields=["name", "company", "date_of_joining", "relieving_date"],
 		):
 			start = max(first_full_day(department.auto_shift_effective_from), getdate(employee.date_of_joining or "1900-01-01"))
+			if floor_date:
+				start = max(start, floor_date)
 			end = min(until, getdate(employee.relieving_date)) if employee.relieving_date else until
 			if start > end:
 				continue

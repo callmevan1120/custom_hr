@@ -231,9 +231,11 @@ def get_employee_checkin_gallery(
 	start = max(cint(start), 0)
 	page_length = min(max(cint(page_length) or 20, 1), 500)  # the gallery's largest page size
 
+	checkin_from = min(day for _, day in matching_days) if matching_days else from_date
+	checkin_to = max(day for _, day in matching_days) if matching_days else to_date
 	filters = {
 		"employee": ["in", accessible],
-		"time": ["between", [f"{from_date} 00:00:00", f"{to_date} 23:59:59"]],
+		"time": ["between", [f"{checkin_from} 00:00:00", f"{checkin_to} 23:59:59"]],
 	}
 	if log_type in ("IN", "OUT"):
 		filters["log_type"] = log_type
@@ -463,7 +465,11 @@ def get_attendance_summary_by_employee(
 	has_more = len(employees) > page_length
 	employees = employees[:page_length]
 	# get_list, not db.count: the total must respect the same Employee permissions as the page
-	total = len(frappe.get_list("Employee", filters=filters, pluck="name", limit_page_length=0))
+	total = (
+		len(employees)
+		if start == 0 and not has_more
+		else len(frappe.get_list("Employee", filters=filters, pluck="name", limit_page_length=0))
+	)
 	if not employees:
 		return {"rows": [], "has_more": False, "total": total}
 

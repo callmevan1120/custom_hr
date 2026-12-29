@@ -392,8 +392,13 @@ class TestLeaveCalendar(unittest.TestCase):
 		}
 		self.factory.side_effect = lambda dt, name: docs[name]
 		self.listing.side_effect = lambda dt, **kw: [frappe._dict(name=name) for name in docs] if dt == "Leave Application" else []
-		result = api.get_leave_calendar("2026-10-30", "2026-10-30")
+		with patch(MODULE + "_employee_outlets", return_value={"EMP-1": "Outlet A"}) as outlets:
+			result = api.get_leave_calendar("2026-10-30", "2026-10-30")
 		self.assertEqual(len(result["items"]), 4)
+		# Employee outlets are prefetched once and finalized leaves skip balance queries.
+		outlets.assert_called_once()
+		self.balance.assert_called_once_with(docs["PENDING"])
+		self.assertTrue(all(item["outlet"] == "Outlet A" for item in result["items"]))
 		self.assertEqual(result["counts"]["2026-10-30"], {
 			"leave": 4, "overtime": 0, "leave_request": 1, "approved_leave": 1, "rejected": 1, "cancelled": 1,
 			"overtime_request": 0, "approved_overtime": 0,

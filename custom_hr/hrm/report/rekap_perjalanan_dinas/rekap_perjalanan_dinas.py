@@ -5,7 +5,7 @@
 
 import frappe
 from frappe import _
-from frappe.utils import date_diff, getdate
+from frappe.utils import add_days, date_diff, getdate
 
 
 def execute(filters=None):
@@ -134,6 +134,8 @@ def get_data(filters):
 	min_date = min(getdate(row.from_date) for row in rows)
 	max_date = max(getdate(row.to_date) for row in rows)
 
+	checkin_from = f"{add_days(min_date, -1)} 00:00:00"
+	checkin_to_exclusive = f"{add_days(max_date, 2)} 00:00:00"
 	checkins = frappe.db.sql(
 		"""
 		SELECT
@@ -143,9 +145,10 @@ def get_data(filters):
 			travel_request
 		FROM `tabEmployee Checkin`
 		WHERE employee IN %s
-			AND DATE(time) BETWEEN DATE_SUB(%s, INTERVAL 1 DAY) AND DATE_ADD(%s, INTERVAL 1 DAY)
+			AND time >= %s
+			AND time < %s
 		""",
-		(employees, min_date, max_date),
+		(employees, checkin_from, checkin_to_exclusive),
 		as_dict=True,
 	)
 

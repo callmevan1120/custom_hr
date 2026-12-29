@@ -53,7 +53,7 @@
   "read_only_depends_on": null,
   "report_hide": 0,
   "reqd": 0,
-  "search_index": 0,
+  "search_index": 1,
   "set_only_once": 0,
   "show_dashboard": 0,
   "sort_options": 0,
@@ -1242,6 +1242,7 @@
   "no_copy": 1,
   "allow_on_submit": 1,
   "in_standard_filter": 1,
+  "search_index": 1,
   "insert_after": "actual_overtime_duration",
   "module": "HRM"
  },
@@ -2674,6 +2675,7 @@
   "read_only": 1,
   "no_copy": 1,
   "allow_on_submit": 1,
+  "search_index": 1,
   "module": "HRM",
   "description": "Terisi otomatis dari dokumen Grooming Check pada tanggal yang sama."
  },

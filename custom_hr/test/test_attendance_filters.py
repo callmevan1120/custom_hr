@@ -144,6 +144,11 @@ class TestGalleryFilters(unittest.TestCase):
 		with self.assertRaises(frappe.ValidationError):
 			api.get_employee_checkin_gallery(from_date="2026-08-01", to_date=DATE, late_entry=1)
 
+	def test_attendance_filter_narrows_checkin_time_window_to_matching_dates(self):
+		api.get_employee_checkin_gallery(from_date="2026-10-01", to_date="2026-10-31", late_entry=1)
+		checkin_call = next(call for call in self.db.calls if call[0] == "Employee Checkin")
+		self.assertEqual(checkin_call[1]["time"], ["between", [f"{DATE} 00:00:00", f"{DATE} 23:59:59"]])
+
 
 class TestSummaryFilters(unittest.TestCase):
 	def setUp(self):
