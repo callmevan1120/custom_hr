@@ -143,6 +143,93 @@ def _reset_pending_ocr_fields(doc, kesehatan_hash: str, kt_hash: str) -> None:
 	doc.reviewed_on = None
 
 
+def _is_ocr_job_stale_or_reviewed(
+	doc,
+	expected_kes_hash: str | None = None,
+	expected_kt_hash: str | None = None,
+) -> bool:
+	"""True when HR already reviewed manually or a newer employee re-upload superseded this job."""
+	if doc.review_status in ("Disetujui", "Ditolak") and doc.reviewed_by:
+		return True
+	if expected_kes_hash and doc.kesehatan_hash != expected_kes_hash:
+		return True
+	if expected_kt_hash and doc.kt_hash != expected_kt_hash:
+		return True
+	return False
+
+
+def _compute_ocr_evaluation(
+	doc_name: str,
+	employee: str | None,
+	fallback_employee_name: str | None,
+	kesehatan_bytes: bytes,
+	kt_bytes: bytes,
+	kesehatan_hash: str,
+	kt_hash: str,
+	*,
+	ocr_fn=None,
+) -> dict:
+	targets = get_bpjs_proof_targets()
+	live_name = frappe.db.get_value("Employee", employee, "employee_name") if employee else None
+	employee_name = live_name or fallback_employee_name or ""
+	kes = evaluate_receipt(kesehatan_bytes, employee_name, targets["kesehatan"], "BPJS Kesehatan", ocr_fn=ocr_fn)
+	kt = evaluate_receipt(kt_bytes, employee_name, targets["kt"], "BPJS Ketenagakerjaan", ocr_fn=ocr_fn)
+	dup_warning = _find_duplicate_warning(doc_name, kesehatan_hash, kt_hash)
+	verdict = combine_verdict(kes, kt, duplicate_warning=dup_warning)
+	return {
+		"targets": targets,
+		"live_name": live_name,
+		"kes": kes,
+		"kt": kt,
+		"dup_warning": dup_warning,
+		"verdict": verdict,
+		"kesehatan_hash": kesehatan_hash,
+		"kt_hash": kt_hash,
+	}
+
+
+def _write_ocr_evaluation(doc, evaluation: dict) -> dict:
+	targets = evaluation["targets"]
+	kes = evaluation["kes"]
+	kt = evaluation["kt"]
+	verdict = evaluation["verdict"]
+	live_name = evaluation["live_name"]
+	if live_name and doc.employee_name != live_name:
+		doc.employee_name = live_name
+
+	doc.kesehatan_expected_amount = targets["kesehatan"]
+	doc.kesehatan_detected_amount = kes["detected_amount"]
+	doc.kesehatan_detected_name = kes["detected_name"]
+	doc.kesehatan_name_score = kes["name_score"]
+	doc.kesehatan_matched = 1 if kes["matched"] else 0
+	doc.kesehatan_summary = kes["summary"]
+	doc.kesehatan_ocr_text = kes["ocr_text"]
+	doc.kesehatan_hash = evaluation["kesehatan_hash"]
+
+	doc.kt_expected_amount = targets["kt"]
+	doc.kt_detected_amount = kt["detected_amount"]
+	doc.kt_detected_name = kt["detected_name"]
+	doc.kt_name_score = kt["name_score"]
+	doc.kt_matched = 1 if kt["matched"] else 0
+	doc.kt_summary = kt["summary"]
+	doc.kt_ocr_text = kt["ocr_text"]
+	doc.kt_hash = evaluation["kt_hash"]
+
+	doc.ocr_status = verdict["ocr_status"]
+	doc.duplicate_warning = evaluation["dup_warning"]
+	doc.match_summary = verdict["match_summary"]
+	doc.review_status = verdict["review_status"]
+	doc.auto_approved = verdict["auto_approved"]
+	if verdict["auto_approved"]:
+		doc.reviewed_by = None
+		doc.reviewed_on = now_datetime()
+	else:
+		doc.reviewed_by = None
+		doc.reviewed_on = None
+
+	return verdict
+
+
 def process_bpjs_proof_ocr(
 	name: str,
 	expected_kes_hash: str | None = None,
@@ -155,21 +242,29 @@ def process_bpjs_proof_ocr(
 		if not frappe.db.exists(DOCTYPE, name):
 			return None
 		doc = frappe.get_doc(DOCTYPE, name)
-		# Never overwrite a manual HR review completed while the job was queued.
-		if doc.review_status in ("Disetujui", "Ditolak") and doc.reviewed_by:
-			return None
-		# Ignore stale jobs superseded by a newer employee re-upload.
-		if (expected_kes_hash and doc.kesehatan_hash != expected_kes_hash) or (
-			expected_kt_hash and doc.kt_hash != expected_kt_hash
-		):
+		if _is_ocr_job_stale_or_reviewed(doc, expected_kes_hash, expected_kt_hash):
 			return None
 
 		kes_bytes = _read_attached_bytes(doc.kesehatan_image)
 		kt_bytes = _read_attached_bytes(doc.kt_image)
 		kes_hash = hashlib.sha256(kes_bytes).hexdigest()
 		kt_hash = hashlib.sha256(kt_bytes).hexdigest()
+		# Run OCR before acquiring the final fresh doc so concurrent re-uploads cannot race or get clobbered.
+		evaluation = _compute_ocr_evaluation(
+			doc.name,
+			doc.employee,
+			doc.employee_name,
+			kes_bytes,
+			kt_bytes,
+			kes_hash,
+			kt_hash,
+		)
 
-		_apply_ocr_results(doc, kes_bytes, kt_bytes, kes_hash, kt_hash)
+		doc = frappe.get_doc(DOCTYPE, name)
+		if _is_ocr_job_stale_or_reviewed(doc, expected_kes_hash, expected_kt_hash):
+			return None
+
+		_write_ocr_evaluation(doc, evaluation)
 		doc.flags.from_ocr_auto_review = True
 		doc.flags.ignore_permissions = True
 		doc.save()
@@ -184,7 +279,9 @@ def process_bpjs_proof_ocr(
 		try:
 			if frappe.db.exists(DOCTYPE, name):
 				doc = frappe.get_doc(DOCTYPE, name)
-				if doc.ocr_status == "Menunggu":
+				if doc.ocr_status == "Menunggu" and not _is_ocr_job_stale_or_reviewed(
+					doc, expected_kes_hash, expected_kt_hash
+				):
 					doc.ocr_status = "Gagal Baca"
 					doc.review_status = "Perlu Cek"
 					doc.auto_approved = 0
@@ -200,48 +297,17 @@ def process_bpjs_proof_ocr(
 
 
 def _apply_ocr_results(doc, kesehatan_bytes: bytes, kt_bytes: bytes, kesehatan_hash: str, kt_hash: str, *, ocr_fn=None) -> dict:
-	targets = get_bpjs_proof_targets()
-	live_name = frappe.db.get_value("Employee", doc.employee, "employee_name") if doc.employee else None
-	employee_name = live_name or doc.employee_name or ""
-	if live_name and doc.employee_name != live_name:
-		doc.employee_name = live_name
-
-	kes = evaluate_receipt(kesehatan_bytes, employee_name, targets["kesehatan"], "BPJS Kesehatan", ocr_fn=ocr_fn)
-	kt = evaluate_receipt(kt_bytes, employee_name, targets["kt"], "BPJS Ketenagakerjaan", ocr_fn=ocr_fn)
-	dup_warning = _find_duplicate_warning(doc.name, kesehatan_hash, kt_hash)
-	verdict = combine_verdict(kes, kt, duplicate_warning=dup_warning)
-
-	doc.kesehatan_expected_amount = targets["kesehatan"]
-	doc.kesehatan_detected_amount = kes["detected_amount"]
-	doc.kesehatan_detected_name = kes["detected_name"]
-	doc.kesehatan_name_score = kes["name_score"]
-	doc.kesehatan_matched = 1 if kes["matched"] else 0
-	doc.kesehatan_summary = kes["summary"]
-	doc.kesehatan_ocr_text = kes["ocr_text"]
-	doc.kesehatan_hash = kesehatan_hash
-
-	doc.kt_expected_amount = targets["kt"]
-	doc.kt_detected_amount = kt["detected_amount"]
-	doc.kt_detected_name = kt["detected_name"]
-	doc.kt_name_score = kt["name_score"]
-	doc.kt_matched = 1 if kt["matched"] else 0
-	doc.kt_summary = kt["summary"]
-	doc.kt_ocr_text = kt["ocr_text"]
-	doc.kt_hash = kt_hash
-
-	doc.ocr_status = verdict["ocr_status"]
-	doc.duplicate_warning = dup_warning
-	doc.match_summary = verdict["match_summary"]
-	doc.review_status = verdict["review_status"]
-	doc.auto_approved = verdict["auto_approved"]
-	if verdict["auto_approved"]:
-		doc.reviewed_by = None
-		doc.reviewed_on = now_datetime()
-	else:
-		doc.reviewed_by = None
-		doc.reviewed_on = None
-
-	return verdict
+	evaluation = _compute_ocr_evaluation(
+		doc.name,
+		doc.employee,
+		doc.employee_name,
+		kesehatan_bytes,
+		kt_bytes,
+		kesehatan_hash,
+		kt_hash,
+		ocr_fn=ocr_fn,
+	)
+	return _write_ocr_evaluation(doc, evaluation)
 
 
 def _serialize_item(row: dict) -> dict:
@@ -424,8 +490,8 @@ def recheck_bpjs_proof(name: str) -> dict:
 	_apply_ocr_results(doc, kes_bytes, kt_bytes, kes_hash, kt_hash)
 
 	# Preserve an explicit manual HR approval/rejection unless it was still Perlu Cek.
-	if previous_review == "Disetujui" and previous_reviewer:
-		doc.review_status = "Disetujui"
+	if previous_review in ("Disetujui", "Ditolak") and previous_reviewer:
+		doc.review_status = previous_review
 		doc.auto_approved = 0
 		doc.reviewed_by = previous_reviewer
 		doc.reviewed_on = previous_reviewed_on

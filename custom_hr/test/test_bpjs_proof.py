@@ -343,6 +343,41 @@ class TestBpjsProofLiveOcrAndEndToEndDB(unittest.TestCase):
 		self.assertIsNone(bpjs_proof.process_bpjs_proof_ocr(created["name"]))
 		self.assertEqual(frappe.db.get_value("BPJS Payment Proof", created["name"], "review_status"), "Ditolak")
 
+		# Recheck OCR must ALSO preserve an explicit manual HR rejection (Ditolak) instead of auto-approving it.
+		kes_bytes = ocr.validate_proof_image(kes_url)[0]
+		kt_bytes = ocr.validate_proof_image(kt_url)[0]
+		with patch.object(bpjs_proof, "_read_attached_bytes", side_effect=[kes_bytes, kt_bytes]):
+			rechecked = bpjs_proof.recheck_bpjs_proof(created["name"])
+		self.assertEqual(rechecked["review_status"], "Ditolak")
+		self.assertFalse(rechecked["auto_approved"])
+		self.assertEqual(rechecked["ocr_status"], "Cocok")
+
+		# If an outdated background job throws after a newer re-upload changed hashes,
+		# its except handler must NOT clobber the fresh re-upload to "Gagal Baca".
+		frappe.db.set_value(
+			"BPJS Payment Proof",
+			created["name"],
+			{
+				"ocr_status": "Menunggu",
+				"review_status": "Perlu Cek",
+				"reviewed_by": None,
+				"kesehatan_hash": "fresh-hash-2",
+				"kt_hash": "fresh-kt-2",
+			},
+		)
+		with (
+			patch.object(bpjs_proof, "_is_ocr_job_stale_or_reviewed", side_effect=[False, True]),
+			patch.object(bpjs_proof, "_read_attached_bytes", side_effect=RuntimeError("stale image removed")),
+		):
+			self.assertIsNone(
+				bpjs_proof.process_bpjs_proof_ocr(
+					created["name"],
+					expected_kes_hash="old-hash-1",
+					expected_kt_hash="old-kt-1",
+				)
+			)
+		self.assertEqual(frappe.db.get_value("BPJS Payment Proof", created["name"], "ocr_status"), "Menunggu")
+
 	def test_upload_window_only_allows_days_26_to_30(self):
 		self.assertFalse(bpjs_proof.is_bpjs_upload_window_open("2026-12-25"))
 		self.assertTrue(bpjs_proof.is_bpjs_upload_window_open("2026-12-26"))
