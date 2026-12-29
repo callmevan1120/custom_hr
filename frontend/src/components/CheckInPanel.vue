@@ -50,6 +50,9 @@
 			<p v-if="verifyError" class="text-sm text-red-600 text-center" role="alert">{{ verifyError }}</p>
 			<template v-if="useFace">
 				<p v-if="!faceStatusChecked" class="text-sm text-gray-600">{{ __("Checking face enrollment...") }}</p>
+				<template v-else-if="faceStep === 'status_error'">
+					<Button variant="solid" class="w-full py-5" :disabled="faceStatus.loading" @click="checkFaceStatus">{{ __("Try Again") }}</Button>
+				</template>
 				<template v-else-if="faceStep === 'enroll'">
 					<p class="text-sm text-gray-600">{{ __("Enroll your face to start using face attendance.") }}</p>
 					<FaceCapture mode="enroll" :samples-required="settings.data?.face_enroll_samples || 3" @captured="handleEnrolled" />
@@ -110,6 +113,7 @@ const submitError = ref("")
 const online = ref(navigator.onLine !== false)
 let disposed = false
 let locationGeneration = 0
+let faceStatusGeneration = 0
 let activeLocation = null
 let activeWarmUp = null
 let lastWarmUpAt = 0
@@ -235,6 +239,24 @@ async function syncState(trigger = "auto") {
 	}
 }
 
+async function checkFaceStatus() {
+	if (!useFace.value || !modalOpen.value || disposed) return
+	const generation = ++faceStatusGeneration
+	faceStatusChecked.value = false
+	verifyError.value = ""
+	try {
+		const status = await faceStatus.fetch()
+		if (!modalOpen.value || disposed || generation !== faceStatusGeneration) return
+		faceStep.value = status?.enrolled ? "capture" : "enroll"
+		faceStatusChecked.value = true
+	} catch (error) {
+		if (!modalOpen.value || disposed || generation !== faceStatusGeneration) return
+		faceStep.value = "status_error"
+		verifyError.value = message(error)
+		faceStatusChecked.value = true
+	}
+}
+
 async function openCheckin() {
 	if (!canOpen.value) return
 	opening.value = true
@@ -256,13 +278,7 @@ async function openCheckin() {
 		// Do not request GPS permission when the server setting is disabled.
 		if (settings.data?.allow_geolocation_tracking) fetchLocation()
 		faceStatusChecked.value = !useFace.value
-		if (useFace.value) {
-			try {
-				const status = await faceStatus.fetch()
-				if (modalOpen.value && !disposed) faceStep.value = status?.enrolled ? "capture" : "enroll"
-			} catch (error) { verifyError.value = message(error) }
-			finally { faceStatusChecked.value = true }
-		}
+		if (useFace.value) await checkFaceStatus()
 	} catch (error) {
 		contextError.value = message(error)
 		logClientEvent({
@@ -533,6 +549,7 @@ function closeModal() {
 	attempted = false
 	modalOpen.value = false
 	locationGeneration++
+	faceStatusGeneration++
 	locationValid.value = false
 	locationChecking.value = false
 	locationAccuracy.value = null
@@ -566,6 +583,7 @@ onBeforeUnmount(() => {
 	disposed = true
 	cancelActiveLocation()
 	locationGeneration++
+	faceStatusGeneration++
 	socket?.emit("doctype_unsubscribe", "Employee Checkin")
 	socket?.off("list_update", onListUpdate)
 	socket?.off("connect", onOnline)

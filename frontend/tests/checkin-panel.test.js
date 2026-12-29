@@ -35,7 +35,7 @@ function mount(options = {}) {
 		calls.push({ url, params })
 		if (url.endsWith("get_checkin_context")) { if (failContext) throw new Error("context offline"); return current }
 		if (url.endsWith("get_checkin_request_result")) return lookupResult
-		if (url.endsWith("get_face_status")) return options.faceStatus || { enrolled: true }
+		if (url.endsWith("get_face_status")) return typeof options.faceStatus === "function" ? options.faceStatus() : (options.faceStatus || { enrolled: true })
 		if (url.endsWith("validate_checkin_location")) return options.locationCheck ? options.locationCheck(params) : { valid: true }
 		return post(params)
 	}
@@ -342,6 +342,31 @@ test("face enrollment posts the face images for the server to turn into descript
 		const post = ui.calls.find((c) => c.url.endsWith("enroll_face")); assert.ok(post)
 		assert.equal(post.params.faces, JSON.stringify(["face-image"]))
 		assert.ok(!("descriptors" in post.params))
+	} finally { ui.unmount() }
+})
+
+test("transient get_face_status failure shows retry instead of opening face verification", async () => {
+	let statusCalls = 0
+	const ui = mount({
+		settings: { require_face_checkin: 1 },
+		faceStatus: () => {
+			statusCalls++
+			if (statusCalls === 1) throw new Error("face status timeout")
+			return { enrolled: false }
+		},
+	})
+	try {
+		await flush(); await ui.click("Check In"); await flush()
+		assert.match(ui.text(), /face status timeout/)
+		assert.equal(ui.nodes("face").length, 0)
+		assert.equal(ui.calls.filter((c) => c.url.endsWith("face_checkin")).length, 0)
+		// Retrying fetches status again and routes an unenrolled user into enrollment, not verify
+		await ui.click("Try Again"); await flush()
+		assert.equal(statusCalls, 2)
+		assert.equal(ui.nodes("face").length, 1)
+		ui.nodes("face")[0].props.onClick(); await flush()
+		assert.equal(ui.calls.filter((c) => c.url.endsWith("enroll_face")).length, 1)
+		assert.equal(ui.calls.filter((c) => c.url.endsWith("face_checkin")).length, 0)
 	} finally { ui.unmount() }
 })
 
