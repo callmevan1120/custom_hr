@@ -101,6 +101,7 @@ class TestMobileApprovalDetails(unittest.TestCase):
 		other = frappe.get_all("Employee", filters={"name": ["!=", emp[0].name], "status": "Active"}, pluck="name", limit=1)
 		prev_user = frappe.session.user
 		try:
+			frappe.clear_messages()
 			frappe.set_user(emp[0].user_id)
 			leave_details = svc.get_leave_approval_details(emp[0].name)
 			expense_details = svc.get_expense_approval_details(emp[0].name)

@@ -40,13 +40,23 @@ class TestHourlyLeave(unittest.TestCase):
 		self.assertEqual((doc.izin_per_jam, doc.from_time, doc.to_time, doc.jam_izin), (0, None, None, 0))
 
 	def test_attendance_is_left_alone_only_for_an_hourly_leave(self):
-		for method in ("validate_attendance", "update_attendance", "cancel_attendance"):
+		for method in ("validate_attendance", "update_attendance"):
 			for hourly, calls in ((1, 0), (0, 1)):
 				doc = CustomLeaveApplication.__new__(CustomLeaveApplication)
 				doc.izin_per_jam = hourly
 				with self.subTest(method=method, hourly=hourly), patch(f"hrms.hr.doctype.leave_application.leave_application.LeaveApplication.{method}") as native:
 					getattr(doc, method)()
 					self.assertEqual(native.call_count, calls)
+		# cancel_attendance handles unlinking check-ins directly; hourly leaves skip Attendance lookup altogether
+		for hourly, expected_lookups in ((1, 0), (0, 1)):
+			doc = CustomLeaveApplication.__new__(CustomLeaveApplication)
+			doc.izin_per_jam = hourly
+			doc.docstatus = 2
+			doc.employee = "EMP-1"
+			doc.from_date = doc.to_date = "2026-10-14"
+			with self.subTest(method="cancel_attendance", hourly=hourly), patch("frappe.get_all", return_value=[]) as lookup:
+				doc.cancel_attendance()
+				self.assertEqual(lookup.call_count, expected_lookups)
 
 	def test_an_hourly_leave_keeps_the_attendance_status_a_day_leave_does_not(self):
 		def native(doc):
