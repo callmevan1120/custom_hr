@@ -169,7 +169,8 @@ def _read_session(source_checkin, source_checkout, *, finalize_missing):
 	log = frappe.qb.DocType("Employee Checkin")
 	outs = (
 		frappe.qb.from_(log).select(*(log[field] for field in LOG_FIELDS))
-		.where(log.paired_checkin == source_checkin).orderby(log.name).for_update().run(as_dict=True)
+		.where((log.paired_checkin == source_checkin) & (log.employee == employee))
+		.orderby(log.name).for_update().run(as_dict=True)
 	)
 	if source_checkout:
 		if len(outs) != 1 or outs[0].name != source_checkout:

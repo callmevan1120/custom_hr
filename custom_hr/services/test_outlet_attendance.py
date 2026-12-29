@@ -427,6 +427,7 @@ class TestSessionReadsAndWorker(TestCase):
 		self.assertEqual(events, [("Employee Checkin", False), ("Employee", True), ("Employee Checkin", True)])
 		query = str(sql.call_args.args[0])
 		self.assertIn("paired_checkin", query)
+		self.assertIn("employee", query)
 		self.assertIn("FOR UPDATE", query.upper())
 		self.assertNotIn("last_sync", query)
 

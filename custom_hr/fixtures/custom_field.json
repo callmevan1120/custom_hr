@@ -774,6 +774,7 @@
   "module": "HRM",
   "read_only": 1,
   "no_copy": 1,
+  "search_index": 1,
   "description": "Pada log OUT, menunjuk IN sumber shift terkunci. Validasi pasangan diterapkan pada tahap integrasi IN-OUT."
  },
  {
@@ -853,7 +854,8 @@
   "insert_after": "outlet_at_checkin",
   "module": "HRM",
   "read_only": 1,
-  "no_copy": 1
+  "no_copy": 1,
+  "search_index": 1
  },
  {
   "doctype": "Custom Field",
@@ -867,6 +869,7 @@
   "module": "HRM",
   "read_only": 1,
   "no_copy": 1,
+  "search_index": 1,
   "description": "Tetap kosong jika tidak OUT; tidak membuat log OUT fiktif untuk alokasi jam kerja."
  },
  {

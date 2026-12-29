@@ -193,3 +193,15 @@ class TestOffshiftAttendance(unittest.TestCase):
 		):
 			with self.assertRaises(frappe.ValidationError):
 				svc.backfill_offshift_attendances(from_date="2026-12-10", to_date="2026-12-01")
+
+	def test_find_pending_offshift_pairs_uses_sargable_indexed_predicates(self):
+		with patch.object(frappe.db, "sql", return_value=[]) as sql:
+			svc.find_pending_offshift_pairs(from_date="2026-12-01", to_date="2026-12-15", employee="EMP-01")
+		query, params = sql.call_args.args[0], sql.call_args.args[1]
+		where_part = query.split("WHERE", 1)[1].split("GROUP BY", 1)[0]
+		self.assertNotIn("IFNULL(", where_part)
+		self.assertNotIn("DATE(time)", where_part)
+		self.assertIn("attendance IS NULL OR attendance = ''", where_part)
+		self.assertIn("skip_auto_attendance = 0", where_part)
+		self.assertEqual(params.from_dt, datetime.datetime(2026, 12, 1, 0, 0))
+		self.assertEqual(params.to_dt_exclusive, datetime.datetime(2026, 12, 16, 0, 0))

@@ -86,21 +86,43 @@ def _enqueue_session(entry):
 
 def recover_outlet_sessions():
 	"""Keyset-paged discovery. No dependency on current mode/outlet/readiness."""
-	entry = frappe.qb.DocType("Employee Checkin")
-	out = frappe.qb.DocType("Employee Checkin").as_("paired_out")
 	cursor = ""
 	batch_size = max(cint(frappe.conf.get("outlet_scheduler_batch_size", 200)), 1)
 	queued = 0
 	while True:
-		rows = (
-			frappe.qb.from_(entry).left_join(out).on(out.paired_checkin == entry.name)
-			.select(entry.name, entry.employee, entry.checkout_deadline).distinct()
-			.where(
-				(entry.attendance_source == "Outlet") & (entry.log_type == "IN")
-				& (entry.skip_auto_attendance == 0) & (entry.offshift == 0) & (entry.name > cursor)
-				& (entry.attendance.isnull() | (entry.attendance == "")
-					| ((out.name.isnotnull()) & (out.attendance.isnull() | (out.attendance == ""))))
-			).orderby(entry.name).limit(batch_size).run(as_dict=True)
+		# Union of (1) unlinked Outlet INs and (2) Outlet INs whose paired OUT is still unlinked.
+		# Both branches seek the (attendance, skip_auto_attendance, attendance_source, log_type)
+		# index so historical linked rows are never scanned or self-joined.
+		rows = frappe.db.sql(
+			"""
+			SELECT name, employee, checkout_deadline
+			FROM (
+				SELECT name, employee, checkout_deadline
+				FROM `tabEmployee Checkin`
+				WHERE (attendance IS NULL OR attendance = '')
+					AND skip_auto_attendance = 0
+					AND attendance_source = 'Outlet'
+					AND log_type = 'IN'
+					AND offshift = 0
+					AND name > %(cursor)s
+				UNION
+				SELECT entry.name, entry.employee, entry.checkout_deadline
+				FROM `tabEmployee Checkin` paired_out
+				INNER JOIN `tabEmployee Checkin` entry ON entry.name = paired_out.paired_checkin
+				WHERE (paired_out.attendance IS NULL OR paired_out.attendance = '')
+					AND paired_out.paired_checkin IS NOT NULL
+					AND paired_out.paired_checkin != ''
+					AND entry.attendance_source = 'Outlet'
+					AND entry.log_type = 'IN'
+					AND entry.skip_auto_attendance = 0
+					AND entry.offshift = 0
+					AND entry.name > %(cursor)s
+			) AS pending_sessions
+			ORDER BY name
+			LIMIT %(batch_size)s
+			""",
+			{"cursor": cursor, "batch_size": batch_size},
+			as_dict=True,
 		)
 		if not rows:
 			break

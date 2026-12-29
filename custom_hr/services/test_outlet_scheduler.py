@@ -187,6 +187,8 @@ class TestRecoveryAndDispatch(TestCase):
 		query = str(sql.call_args.args[0])
 		self.assertIn("paired_checkin", query)
 		self.assertIn("attendance_source", query)
+		self.assertIn("UNION", query.upper())
+		self.assertNotIn("LEFT JOIN", query.upper())
 		self.assertNotIn("tabOutlet", query)
 		self.assertIn("ORDER BY", query.upper())
 		self.assertNotIn("OFFSET", query.upper())

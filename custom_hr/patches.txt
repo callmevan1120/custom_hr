@@ -54,3 +54,4 @@ custom_hr.patches.unmount_hrm_dock
 custom_hr.patches.setup_native_travel_request
 custom_hr.patches.add_rekap_lembur_sidebar
 custom_hr.patches.remove_travel_request_from_hrm_sidebar
+custom_hr.patches.add_checkin_attendance_indexes

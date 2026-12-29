@@ -183,18 +183,18 @@ def process_offshift_attendance(employee: str, work_date) -> dict:
 def find_pending_offshift_pairs(from_date=None, to_date=None, employee: str | None = None) -> list[dict]:
 	"""Return distinct (employee, work_date) pairs with unlinked off-shift IN and OUT logs."""
 	conditions = [
-		"IFNULL(attendance, '') = ''",
-		"IFNULL(skip_auto_attendance, 0) = 0",
-		"IFNULL(shift, '') = ''",
-		"IFNULL(attendance_source, '') != 'Outlet'",
+		"(attendance IS NULL OR attendance = '')",
+		"skip_auto_attendance = 0",
+		"(shift IS NULL OR shift = '')",
+		"(attendance_source IS NULL OR attendance_source != 'Outlet')",
 	]
 	values = frappe._dict()
 	if from_date:
-		conditions.append("DATE(time) >= %(from_date)s")
-		values.from_date = getdate(from_date)
+		conditions.append("time >= %(from_dt)s")
+		values.from_dt = datetime.combine(getdate(from_date), time.min)
 	if to_date:
-		conditions.append("DATE(time) <= %(to_date)s")
-		values.to_date = getdate(to_date)
+		conditions.append("time < %(to_dt_exclusive)s")
+		values.to_dt_exclusive = datetime.combine(getdate(to_date) + timedelta(days=1), time.min)
 	if employee:
 		conditions.append("employee = %(employee)s")
 		values.employee = employee
