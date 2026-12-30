@@ -7,6 +7,7 @@ app_license = "mit"
 required_apps = ["hrms"]
 after_install = [
 	"custom_hr.patches.setup_native_leave_workflow.execute",
+	"custom_hr.patches.setup_overtime_workflow.execute",
 	"custom_hr.patches.remove_legacy_leave_approval_fields.execute",
 	"custom_hr.patches.add_leave_calendar_sidebar.execute",
 ]
@@ -509,7 +510,6 @@ fixtures = [
 		],
 	},
 	{"doctype": "Workspace", "filters": [["name", "=", "Shift & Attendance"]]},
-	{"doctype": "Workflow", "filters": [["document_type", "=", "Overtime Request"]]},
 	{
 		"doctype": "Workflow State",
 		"filters": [

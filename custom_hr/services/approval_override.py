@@ -35,7 +35,7 @@ def overtime_transitions():
 		("Menunggu SPV", "Tolak", "Ditolak", f"{who} and {not_spv}"),
 	]
 	return [
-		dict(state=state, action=action, next_state=target, allowed=OVERRIDE_ROLE, condition=condition, allow_self_approval=0)
+		dict(state=state, action=action, next_state=target, allowed=OVERRIDE_ROLE, condition=condition, allow_self_approval=1)
 		for state, action, target, condition in steps
 	]
 
@@ -49,10 +49,10 @@ def leave_transitions():
 	override = f"{outlet} and {holds_roles(*LEAVE_ROLES)} and doc.leave_approver != frappe.session.user"
 	spv_override = f"{outlet} and {holds_roles(*SPV_LEAVE_ROLES)} and doc.leave_approver != frappe.session.user"
 	return [
-		dict(state="Menunggu PL", action="Approve", next_state="Menunggu SPV", allowed=OVERRIDE_ROLE, condition=f"{override} and {not_self} and {NEEDS_SPV}", allow_self_approval=0),
-		dict(state="Menunggu PL", action="Approve", next_state="Menunggu HRD", allowed=OVERRIDE_ROLE, condition=f"{override} and {not_self} and {SKIP_SPV}", allow_self_approval=0),
+		dict(state="Menunggu PL", action="Approve", next_state="Menunggu SPV", allowed=OVERRIDE_ROLE, condition=f"{override} and {not_self} and {NEEDS_SPV}", allow_self_approval=1),
+		dict(state="Menunggu PL", action="Approve", next_state="Menunggu HRD", allowed=OVERRIDE_ROLE, condition=f"{override} and {not_self} and {SKIP_SPV}", allow_self_approval=1),
 		dict(state="Menunggu PL", action="Reject", next_state="Rejected", allowed=OVERRIDE_ROLE, condition=override, allow_self_approval=1),
-		dict(state="Menunggu SPV", action="Approve", next_state="Menunggu HRD", allowed=OVERRIDE_ROLE, condition=f"{spv_override} and {not_self}", allow_self_approval=0),
+		dict(state="Menunggu SPV", action="Approve", next_state="Menunggu HRD", allowed=OVERRIDE_ROLE, condition=f"{spv_override} and {not_self}", allow_self_approval=1),
 		dict(state="Menunggu SPV", action="Reject", next_state="Rejected", allowed=OVERRIDE_ROLE, condition=spv_override, allow_self_approval=1),
 	]
 
@@ -66,10 +66,10 @@ def department_leave_transitions():
 	not_self = 'doc.owner != frappe.session.user and frappe.db.get_value("Employee", doc.employee, "user_id") != frappe.session.user'
 	override = f"not {OUTLET} and {holds_roles(*DEPARTMENT_LEAVE_ROLES)} and doc.leave_approver != frappe.session.user"
 	steps = [
-		(PENDING_APPROVER_1, "Approve", PENDING_APPROVER_2, f"{override} and {not_self} and {NEEDS_APPROVER_2}", 0),
-		(PENDING_APPROVER_1, "Approve", "Menunggu HRD", f"{override} and {not_self} and {SKIP_APPROVER_2}", 0),
+		(PENDING_APPROVER_1, "Approve", PENDING_APPROVER_2, f"{override} and {not_self} and {NEEDS_APPROVER_2}", 1),
+		(PENDING_APPROVER_1, "Approve", "Menunggu HRD", f"{override} and {not_self} and {SKIP_APPROVER_2}", 1),
 		(PENDING_APPROVER_1, "Reject", "Rejected", override, 1),
-		(PENDING_APPROVER_2, "Approve", "Menunggu HRD", f"{override} and {not_self}", 0),
+		(PENDING_APPROVER_2, "Approve", "Menunggu HRD", f"{override} and {not_self}", 1),
 		(PENDING_APPROVER_2, "Reject", "Rejected", override, 1),
 	]
 	return [

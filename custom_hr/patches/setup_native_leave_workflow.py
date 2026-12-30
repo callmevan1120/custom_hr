@@ -56,7 +56,7 @@ def configuration():
 			update_field=update_field, update_value=update_value,
 			evaluate_as_expression=int(name == "Menunggu PL"), send_email=0))
 	transitions = []
-	def transition(state, action, target, role, condition, self_approval=0):
+	def transition(state, action, target, role, condition, self_approval=1):
 		transitions.append(dict(state=state, action=action, next_state=target,
 			allowed=role, condition=condition, allow_self_approval=self_approval))
 	employee_user = EMPLOYEE_USER

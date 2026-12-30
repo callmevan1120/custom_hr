@@ -8,9 +8,9 @@ from unittest.mock import patch
 import frappe
 
 from custom_hr.api import overtime as access
+from custom_hr.patches.setup_overtime_workflow import configuration as overtime_workflow_config
 
 MODULE = "custom_hr.hrm.doctype.overtime_request.overtime_request"
-WORKFLOW = os.path.join(os.path.dirname(__file__), "..", "fixtures", "workflow.json")
 
 
 def request(*employees):
@@ -64,7 +64,7 @@ class TestDepartmentApproversOnRequest(unittest.TestCase):
 
 class TestOvertimeApproverRole(unittest.TestCase):
 	def workflow(self):
-		return next(row for row in json.load(open(WORKFLOW)) if row["document_type"] == "Overtime Request")
+		return overtime_workflow_config()
 
 	def test_overtime_approver_decides_the_non_outlet_stages(self):
 		rows = {(t["state"], t["action"], t["next_state"]): t for t in self.workflow()["transitions"] if t["allowed"] == "Overtime Approver"}
