@@ -103,26 +103,30 @@ function parseFrappeError(text, response, url) {
 	err.status = response.status
 	err.url = url
 
-	let messages = []
+	let rawEntries = []
 	if (parsed._server_messages) {
 		try {
-			messages = JSON.parse(parsed._server_messages)
+			rawEntries = JSON.parse(parsed._server_messages)
 		} catch {
-			messages = [parsed._server_messages]
+			rawEntries = [parsed._server_messages]
 		}
 	}
-	if (parsed.message) {
-		messages = messages.concat(parsed.message)
-	}
-	err.messages = messages
+	const entries = rawEntries
 		.map((m) => {
 			try {
-				return JSON.parse(m).message
+				const obj = JSON.parse(m)
+				return { message: obj?.message, raise_exception: Boolean(obj?.raise_exception) }
 			} catch {
-				return m
+				return { message: m, raise_exception: false }
 			}
 		})
-		.filter(Boolean)
+		.filter((entry) => Boolean(entry.message))
+	// Prefer blocking frappe.throw entries over earlier non-blocking frappe.msgprint warnings.
+	const blocking = entries.filter((entry) => entry.raise_exception)
+	err.messages = (blocking.length ? blocking : entries).map((entry) => entry.message)
+	if (!blocking.length && parsed.message) {
+		err.messages = err.messages.concat(parsed.message)
+	}
 	if (!err.messages.length) {
 		err.messages = parsed._error_message ? [parsed._error_message] : ["Internal Server Error"]
 	}

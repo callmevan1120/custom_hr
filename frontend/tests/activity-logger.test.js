@@ -149,6 +149,64 @@ test("tracedFrappeRequest parses JSON 200 and flags non-JSON 200 HTML cleanly", 
 				return true
 			},
 		)
+
+		// 5. Frappe JSON error with warning msgprint + blocking throw prefers raise_exception message
+		globalThis.fetch = async () => ({
+			ok: false,
+			status: 417,
+			statusText: "Expectation Failed",
+			headers: new Map([["content-type", "application/json"]]),
+			async text() {
+				return JSON.stringify({
+					exc_type: "AttendanceAlreadyMarkedError",
+					_server_messages: JSON.stringify([
+						JSON.stringify({
+							message: "Warning: Insufficient leave balance for Leave Type <strong>Sick Leave</strong>.",
+							title: "Warning",
+							indicator: "orange",
+						}),
+						JSON.stringify({
+							message: "Attendance for employee HR-EMP-00046 is already marked for the following dates: 29-12-2026",
+							title: "Message",
+							indicator: "red",
+							raise_exception: 1,
+						}),
+					]),
+				})
+			},
+		})
+		await assert.rejects(
+			() => tracedFrappeRequest({ url: "custom_hr.api.leave.create_leave_with_attachments", method: "POST" }),
+			(err) => {
+				assert.deepEqual(err.messages, [
+					"Attendance for employee HR-EMP-00046 is already marked for the following dates: 29-12-2026",
+				])
+				return true
+			},
+		)
+
+		// 6. Frappe JSON error without raise_exception keeps all server messages
+		globalThis.fetch = async () => ({
+			ok: false,
+			status: 403,
+			statusText: "Forbidden",
+			headers: new Map([["content-type", "application/json"]]),
+			async text() {
+				return JSON.stringify({
+					exc_type: "PermissionError",
+					_server_messages: JSON.stringify([
+						JSON.stringify({ message: "Not permitted" }),
+					]),
+				})
+			},
+		})
+		await assert.rejects(
+			() => tracedFrappeRequest({ url: "custom_hr.api.leave.create_leave_with_attachments", method: "POST" }),
+			(err) => {
+				assert.deepEqual(err.messages, ["Not permitted"])
+				return true
+			},
+		)
 	} finally {
 		globalThis.fetch = origFetch
 		globalThis.window = origWindow

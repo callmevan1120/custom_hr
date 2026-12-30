@@ -197,6 +197,11 @@ class TestLeaveDatePolicyDB(unittest.TestCase):
 		).insert(ignore_permissions=True)
 
 		res = policy_svc.get_leave_type_date_policies()
+		allowed_methods = frappe.allowed_http_methods_for_whitelisted_func.get(
+			policy_svc.get_leave_type_date_policies, []
+		)
+		self.assertIn("GET", allowed_methods)
+		self.assertIn("POST", allowed_methods)
 		today = frappe.utils.getdate(res["today"])
 		self.assertTrue(res["can_bypass_in_desk"])
 		self.assertIsNone(res["policies"][lt_sakit.name]["min_date"])

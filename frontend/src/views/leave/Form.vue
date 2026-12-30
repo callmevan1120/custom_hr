@@ -108,6 +108,7 @@ const hourlyLeaveTypes = createResource({
 
 const leaveDatePolicies = createResource({
 	url: "custom_hr.services.leave_date_policy.get_leave_type_date_policies",
+	method: "GET",
 	onSuccess() {
 		applyLeaveDatePolicy()
 	},

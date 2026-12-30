@@ -109,7 +109,7 @@ def validate_leave_application_dates(doc, today=None) -> None:
 		)
 
 
-@frappe.whitelist(methods=["GET"])
+@frappe.whitelist(methods=["GET", "POST"])
 def get_leave_type_date_policies() -> dict:
 	"""Return per-Leave-Type min_date rules (computed using server date) for PWA and Desk calendars."""
 	today = getdate()

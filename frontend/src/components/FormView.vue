@@ -766,11 +766,17 @@ async function handleDocInsert() {
 			})
 		} catch (error) {
 			const raw =
-				error?.messages?.[0] ||
+				error?.messages?.filter(Boolean).join("\n") ||
 				error?.exc_type ||
 				error?.message ||
 				__("Gagal mengirim pengajuan izin. Silakan coba lagi.")
-			const msg = String(raw).replace(/<[^>]*>/g, "").trim() || __("Gagal mengirim pengajuan izin. Silakan coba lagi.")
+			const msg =
+				String(raw)
+					.replace(/<\s*(?:br\s*\/?|\/(?:p|div|li))\s*>/gi, "\n")
+					.replace(/<[^>]*>/g, "")
+					.replace(/[ \t]+\n|\n[ \t]+/g, "\n")
+					.replace(/\n{2,}/g, "\n")
+					.trim() || __("Gagal mengirim pengajuan izin. Silakan coba lagi.")
 			formErrorMessage.value = msg
 			toast({
 				title: __("Error"),
